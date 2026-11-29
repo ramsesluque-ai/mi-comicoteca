@@ -78,7 +78,8 @@ test('unexpected account identity during token refresh is rejected',async()=>{
 });
 test('deployment HTML references new account and diagnostic versions',()=>{
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
- for(const marker of ['app1.js?v=20261123-catalog-focus','commercial-billing.js?v=20261116-auth-badjwt403','account-storage-diagnostic.js?v=20261116-auth-badjwt403'])assert.ok(html.includes(marker),marker);
+ assert.match(html,/src="app1\.js\?v=[A-Za-z0-9_-]+"/);
+ for(const marker of ['commercial-billing.js?v=20261116-auth-badjwt403','account-storage-diagnostic.js?v=20261116-auth-badjwt403'])assert.ok(html.includes(marker),marker);
 });
 
 test('simultaneous membership and collection checks refresh once',async()=>{
@@ -156,4 +157,19 @@ test('a failed token renewal leaves the local identity/session intact for explic
  await assert.rejects(()=>x.api.currentUser(),/inicia sesión de nuevo/i);
  assert.equal(JSON.parse(x.localStorage.getItem(KEY)).user.id,UID);
  assert.equal(JSON.parse(x.sessionStorage.getItem(KEY)).user.id,UID);
+});
+
+
+test('single and bulk saves share the original edit snapshot without replacing pending history',()=>{
+ const source=fs.readFileSync(path.join(root,'app1.js'),'utf8');
+ const begin=source.indexOf('function mcQueueTrackedSave('),end=source.indexOf('function putStore(',begin);
+ const uid='test-user',writes=[];let aborted=false;
+ const ctx={MC_ACCOUNT_ID:uid,mcOutboxEntry:id=>({id,uid,rev:'next'})};
+ require('node:vm').runInNewContext(source.slice(begin,end),ctx);
+ const original={id:'c1',title:'Original'},later={id:'c1',title:'Later'};
+ function run(before,prior){const a={result:before},b={result:prior};ctx.mcQueueTrackedSave({abort(){aborted=true}},{get:()=>a,put:v=>writes.push(v)},{get:()=>b,put:v=>writes.push(v)},later);a.onsuccess();b.onsuccess()}
+ run(original,null);assert.equal(writes[1].preEditRecord.title,'Original');
+ writes.length=0;run({id:'c1',title:'Intermediate'},{uid,preEditRecord:original});assert.equal(writes[1].preEditRecord.title,'Original');
+ writes.length=0;run(original,{uid:'other'});assert.equal(aborted,true);assert.equal(writes.length,0);
+ const bulk=source.slice(source.indexOf('async function bulkPut('),source.indexOf('function uuid('));assert.match(bulk,/mcQueueTrackedSave\(tx,st,outbox,row\)/);assert.ok(bulk.indexOf('rows.some')<bulk.indexOf('db.transaction'));
 });

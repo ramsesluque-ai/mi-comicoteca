@@ -29,6 +29,26 @@ function getStore(name,id){return new Promise((res,rej)=>{const r=db.transaction
 function mcOutboxEnabled(name){return name==='comics'&&!MC_IMPORT_TEST&&!!MC_ACCOUNT_ID&&DBN==='comicteca-user-'+MC_ACCOUNT_ID}
 function mcOutboxEntry(id){return {id:String(id),uid:MC_ACCOUNT_ID,rev:'r'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),createdAt:new Date().toISOString()}}
 function mcOutboxNotify(){try{window.dispatchEvent(new CustomEvent('mc-local-comic-saved'))}catch(_){}}
+function mcQueueTrackedSave(tx,store,outbox,v){
+ const before=store.get(v.id),queued=outbox.get(v.id);
+ let haveBefore=false,haveQueued=false;
+ const finish=()=>{
+  if(!haveBefore||!haveQueued)return;
+  try{
+   const prior=queued.result;
+   if(prior&&prior.uid!==MC_ACCOUNT_ID){tx.abort();return}
+   const next=mcOutboxEntry(v.id);
+   // First pre-edit record is only a candidate; server must match it exactly.
+   if(prior){
+    if(prior.op!=='delete'&&prior.op!=='remove'&&prior.preEditRecord)next.preEditRecord=prior.preEditRecord;
+   }else if(before.result)next.preEditRecord=before.result;
+   store.put(v);outbox.put(next);
+  }catch(_){tx.abort()}
+ };
+ before.onsuccess=()=>{haveBefore=true;finish()};
+ queued.onsuccess=()=>{haveQueued=true;finish()};
+ before.onerror=queued.onerror=()=>tx.abort();
+}
 function putStore(name,v){return new Promise((res,rej)=>{
  try{
   const track=mcOutboxEnabled(name);
@@ -36,29 +56,7 @@ function putStore(name,v){return new Promise((res,rej)=>{
   const tx=db.transaction(track?[name,'sync_outbox']:[name],'readwrite');
   const store=tx.objectStore(name);
   if(!track)store.put(v);
-  else{
-   const outbox=tx.objectStore('sync_outbox'),before=store.get(v.id),queued=outbox.get(v.id);
-   let haveBefore=false,haveQueued=false;
-   const finish=()=>{
-    if(!haveBefore||!haveQueued)return;
-    try{
-     const prior=queued.result;
-     if(prior&&prior.uid!==MC_ACCOUNT_ID){tx.abort();return}
-     const next=mcOutboxEntry(v.id);
-     // Capture the first pre-edit snapshot only when no operation is pending.
-     // It is a candidate, NOT an acknowledged baseline. Repeated saves must
-     // retain the original candidate, never promote an unsent edit.
-     if(prior){
-      if(prior.op!=='delete'&&prior.op!=='remove'&&prior.preEditRecord)
-       next.preEditRecord=prior.preEditRecord;
-     }else if(before.result)next.preEditRecord=before.result;
-     store.put(v);outbox.put(next);
-    }catch(_){tx.abort()}
-   };
-   before.onsuccess=()=>{haveBefore=true;finish()};
-   queued.onsuccess=()=>{haveQueued=true;finish()};
-   before.onerror=queued.onerror=()=>tx.abort();
-  }
+  else mcQueueTrackedSave(tx,store,tx.objectStore('sync_outbox'),v);
   tx.oncomplete=()=>{res(v);if(track)mcOutboxNotify()};
   tx.onabort=()=>rej(tx.error||Error('El guardado local no se pudo completar. No se ha marcado como sincronizado.'));
   tx.onerror=()=>{};
@@ -83,12 +81,19 @@ function clearStore(name){return new Promise((res,rej)=>{const r=db.transaction(
 async function bulkPut(name,rows){return new Promise((res,rej)=>{
  try{
   const track=mcOutboxEnabled(name);
+  // Validate the entire batch before opening a write transaction, so an
+  // invalid later row cannot leave an earlier partial import committed.
+  if(track&&rows.some(row=>!row?.id||typeof row.id!=='string'))throw Error('Importación sin ID');
+  // If the same ID occurs repeatedly, keep the final intended value and the
+  // first pre-edit snapshot; duplicate reads must not reset pending history.
+  const items=track?[...new Map(rows.map(row=>[row.id,row])).values()]:rows;
   const tx=db.transaction(track?[name,'sync_outbox']:[name],'readwrite');
   const st=tx.objectStore(name),outbox=track?tx.objectStore('sync_outbox'):null;
-  for(const row of rows){if(track&&(!row?.id||typeof row.id!=='string'))throw Error('Importación sin ID');st.put(row);if(track)outbox.put(mcOutboxEntry(row.id))}
   tx.oncomplete=()=>{res();if(track&&rows.length)mcOutboxNotify()};
   tx.onabort=()=>rej(tx.error||Error('Importación local revertida'));
   tx.onerror=()=>{};
+  try{for(const row of items){if(track)mcQueueTrackedSave(tx,st,outbox,row);else st.put(row)}}catch(e){try{tx.abort()}catch(_){}rej(e)}
+  return;
  }catch(e){rej(e)}
 })}
 function uuid(prefix='c'){return prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9)}
