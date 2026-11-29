@@ -84,6 +84,21 @@
    return {action:'conflict',reason:'cambio-concurrente-en-la-nube'};
   return {action:'update',record:local,mode:'update',expectedVersion:remote.version};
  }
+ // Prepare a versioned tombstone only with an explicit pending deletion
+ // and a common ancestor matching the authenticated server row. This planner
+ // has no side effects and is NOT wired to cloud writes until the RPC is
+ // deployed and the isolated two-user tombstone contract is approved.
+ function planDelete({entry,local,remote,baseline,uid}){
+  if(!entry||entry.uid!==uid||!['delete','remove'].includes(entry.op)||local)
+   return {action:'conflict',reason:'baja-local-no-verificada'};
+  if(!remote||String(remote.record?.id)!==String(entry.id)||!Number.isFinite(Date.parse(remote.version)))
+   return {action:'conflict',reason:'baja-central-no-verificada'};
+  const ancestor=baseline?.uid===uid?baseline.record:entry.preEditRecord;
+  if(!ancestor||String(ancestor.id)!==String(entry.id)||json(ancestor)!==json(remote.record))
+   return {action:'conflict',reason:'baja-con-cambio-concurrente-o-sin-base'};
+  if(remote.deleted)return {action:'ack-delete',record:remote.record,version:remote.version};
+  return {action:'tombstone',id:entry.id,expectedVersion:remote.version};
+ }
  // A durable delete intent takes precedence over a surviving local row.
  // Until the authenticated CAS tombstone RPC is deployed and E2E-tested,
  // never ACK, insert or update a queued deletion (including legacy op names).
@@ -389,7 +404,7 @@
   })();
   try{return await running}finally{running=null;runningUid=null;runningDatabase=null}
  }
- const api={decidePull,decidePush,decideQueuedPush,lookup,txRows,txOne,commitLocal,ackUpload,stagePreparedCover,uploadQueued,pull,syncNow};
+ const api={decidePull,decidePush,decideQueuedPush,planDelete,lookup,txRows,txOne,commitLocal,ackUpload,stagePreparedCover,uploadQueued,pull,syncNow};
  root.MCAutoSyncV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

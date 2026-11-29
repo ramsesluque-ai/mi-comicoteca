@@ -111,3 +111,13 @@ test('first edit of a legacy cache can update only against an exact pre-edit clo
  assert.equal(engine.decideQueuedPush({entry,local:changed,remote:null,baseline:null}).action,'conflict');
  assert.equal(engine.decideQueuedPush({entry:{...entry,op:'delete'},local:changed,remote:remote(A),baseline:null}).action,'conflict');
 });
+
+test('tombstone planner requires explicit account-bound delete and matching remote ancestor',()=>{
+ const uid='test',entry={id:A.id,uid,op:'delete',preEditRecord:A};
+ const plan=engine.planDelete({entry,local:null,remote:remote(A),uid});assert.equal(plan.action,'tombstone');assert.equal(plan.expectedVersion,remote(A).version);
+ assert.equal(engine.planDelete({entry,local:null,remote:remote({...A,notes:'other device'}),uid}).action,'conflict');
+ assert.equal(engine.planDelete({entry,local:A,remote:remote(A),uid}).action,'conflict');
+ assert.equal(engine.planDelete({entry,local:null,remote:remote(A),uid:'other'}).action,'conflict');
+ assert.equal(engine.planDelete({entry,local:null,remote:{...remote(A),deleted:true},uid}).action,'ack-delete');
+ assert.equal(engine.decideQueuedPush({entry,local:null,remote:remote(A)}).action,'conflict'); // live gate stays closed
+});

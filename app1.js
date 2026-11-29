@@ -64,12 +64,36 @@ function putStore(name,v){return new Promise((res,rej)=>{
 })}
 // Deleting locally is also a persistent pending intent; never infer it from
 // a missing row. V4 will only upload a deletion after dedicated tombstone tests.
+function mcQueueTrackedDelete(tx,store,outbox,id){
+ const before=store.get(id),queued=outbox.get(id);
+ let haveBefore=false,haveQueued=false;
+ const finish=()=>{
+  if(!haveBefore||!haveQueued)return;
+  try{
+   const prior=queued.result;
+   if(prior&&prior.uid!==MC_ACCOUNT_ID){tx.abort();return}
+   if(!before.result&&!prior)return; // Absence is never a deletion instruction.
+   const entry={...mcOutboxEntry(id),op:'delete',deletedAt:new Date().toISOString()};
+   // Retain the last local value for recovery, and the first unsent
+   // edit's ancestor for future conditional tombstone reconciliation.
+   const deletedRecord=before.result||prior?.deletedRecord;
+   const preEditRecord=prior?prior.preEditRecord:before.result;
+   if(deletedRecord)entry.deletedRecord=deletedRecord;
+   if(preEditRecord)entry.preEditRecord=preEditRecord;
+   store.delete(id);outbox.put(entry);
+  }catch(_){tx.abort()}
+ };
+ before.onsuccess=()=>{haveBefore=true;finish()};
+ queued.onsuccess=()=>{haveQueued=true;finish()};
+ before.onerror=queued.onerror=()=>tx.abort();
+}
 function delStore(name,id){return new Promise((res,rej)=>{
  try{
   const track=mcOutboxEnabled(name);
   const tx=db.transaction(track?[name,'sync_outbox']:[name],'readwrite');
-  tx.objectStore(name).delete(id);
-  if(track)tx.objectStore('sync_outbox').put({...mcOutboxEntry(id),op:'delete',deletedAt:new Date().toISOString()});
+  const store=tx.objectStore(name);
+  if(!track)store.delete(id);
+  else mcQueueTrackedDelete(tx,store,tx.objectStore('sync_outbox'),id);
   tx.oncomplete=()=>{res();if(track)mcOutboxNotify()};
   tx.onabort=()=>rej(tx.error||Error('El borrado local no pudo completarse'));
   tx.onerror=()=>{};
