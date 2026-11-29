@@ -92,6 +92,10 @@
    if(timer&&pendingRetryMode==='push'){clearTimeout(timer);timer=null}
    reschedulePending({pending:Number(result.received.retryablePending),unattempted:0,retryablePending:Number(result.received.retryablePending),conflicts:result.received.conflicts||[]},'both');
   }else reschedulePending(result?.sent,mode);
+  const recoveredCoverKeys=result?.received?.recoveredCoverKeys||[];
+  if(recoveredCoverKeys.length){
+   root.dispatchEvent(new CustomEvent('mc-private-covers-recovered',{detail:{keys:recoveredCoverKeys}}));
+  }
   if(STATE.lastDownloads){
    root.dispatchEvent(new CustomEvent('mc-catalog-cloud-merged',{detail:{added:STATE.lastDownloads}}));
   }

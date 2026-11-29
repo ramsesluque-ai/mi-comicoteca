@@ -171,11 +171,12 @@ test('identical metadata still requires private cover recovery on device open',a
  });
  device.stores.comics.set(comic.id,{...comic});
  let recovered=0;
- const transport={download:async()=>{recovered++;return {verified:true,sha256:'a'.repeat(64)}}};
+ const transport={download:async()=>{recovered++;return {verified:true,sha256:'a'.repeat(64),downloaded:true}}};
  const result=await sync.pull({database:device,dbName:'comicteca-user-'+UID,uid:UID,cfg,
   fetcher:server.fetcher,coverTransport:transport});
  assert.equal(result.downloaded,0,'metadata was already identical');
  assert.equal(recovered,1,'matching cover reference still downloads/validates binary');
+ assert.deepEqual(result.recoveredCoverKeys,[comic.coverKey],'UI must refresh recovered binary even when metadata is unchanged');
  assert.equal(device.stores.sync_baseline.get(comic.id).version,version);
 });
 test('acknowledged data must restore a cloud cover if local binary is absent',async()=>{

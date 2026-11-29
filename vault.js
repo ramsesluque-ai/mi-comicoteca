@@ -60,7 +60,9 @@
    inflight.set(k,p);return p;
  }
  async function markLocal(comic,blob,sourceUrl){
-  const pilot=typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID==='f7847aa2-1243-4d04-87a8-18b41e2a1aa6'&&window.MCAutoSyncRuntimeV4?.enabled===true;
+  // Assign immutable local keys even while pilot authorization is pending.
+  // Local hashing does not grant cloud write permission.
+  const pilot=typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID==='f7847aa2-1243-4d04-87a8-18b41e2a1aa6';
   let key=comic.id,sha='';
   if(pilot){
    sha=await window.MCSyncV2CoverIntegrity.sha256(blob);
@@ -100,6 +102,15 @@
   }
  }
 
+ // A downloaded binary may arrive after an identical metadata row was
+ // already rendered. Retry just the affected placeholders, not the form.
+ window.addEventListener('mc-private-covers-recovered',event=>{
+  const keys=new Set(event.detail?.keys||[]);
+  document.querySelectorAll('.mc-cover-slot[data-cover-key]').forEach(el=>{
+   if(keys.has(el.dataset.coverKey))delete el.dataset.loading;
+  });
+  hydrate();
+ });
  const obs=new MutationObserver(()=>hydrate());window.addEventListener('load',()=>{obs.observe(document.body,{subtree:true,childList:true});ensurePersistent();hydrate()});
  window.CoverVault={attach,attachFile,syncOne,syncPending,pendingCount,objectUrl,hydrate,fetchAndCompress,storageInfo,ensurePersistent,hasCredentials:()=>!!(pass()&&token()),passReady:()=>!!pass(),tokenReady:()=>!!token()};
 })();
