@@ -611,3 +611,16 @@ test('retry remote changes and private covers even when the upload queue is empt
  for(let i=0;i<20;i++)await Promise.resolve();
  assert.equal(full,2);assert.equal(push,0);assert.equal(timers.size,0);assert.equal(win.MCAutoSyncRuntimeV4.getStatus().lastDownloads,1);
 });
+
+
+test('pilot authorization transient outage retries without starting an unauthorized transport',async()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../sync-auto-runtime-v4.js'),'utf8');
+ const uid='f7847aa2-1243-4d04-87a8-18b41e2a1aa6';
+ const timers=new Map();let seq=0,auth=0,uploads=0;
+ const win={MI_COMICOTECA_CLOUD:{url:'https://example.supabase.co',publishableKey:'pk'},CommercialBilling:{currentUser:async()=>({id:uid})},localStorage:{getItem:()=>JSON.stringify({user:{id:uid},access_token:'token'})},MCAutoCoversV4:{},MCAutoSyncV4:{uploadQueued:async()=>{uploads++;return {pending:0,conflicts:[]}}},dispatchEvent:()=>{}};
+ const ctx={window:win,db:{},DBN:'comicteca-user-'+uid,MC_ACCOUNT_ID:uid,MC_IMPORT_TEST:false,fetch:async()=>{auth++;return auth===1?{ok:false,status:503}:{ok:true,json:async()=>({id:uid,app_metadata:{mc_sync_v4_pilot:true}})}},CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail}},console,Promise,Date,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,ms});return id},clearTimeout:id=>timers.delete(id)};
+ vm.runInNewContext(source,ctx);const api=win.MCAutoSyncRuntimeV4;
+ await assert.rejects(api.uploadQueued(),/HTTP 503/);assert.equal(uploads,0);assert.equal(api.enabled,false);assert.equal(timers.size,1);
+ const [id,t]=[...timers.entries()][0];timers.delete(id);t.fn();for(let i=0;i<30;i++)await Promise.resolve();
+ assert.equal(auth,2);assert.equal(uploads,1);assert.equal(api.enabled,true);assert.equal(timers.size,0);
+});

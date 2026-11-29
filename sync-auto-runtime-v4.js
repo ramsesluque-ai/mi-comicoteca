@@ -20,7 +20,9 @@
   }
   if(!session||!/^https:\/\/[^/?#]+\/?$/.test(String(options.cfg?.url||'')))return false;
   const response=await fetch(options.cfg.url.replace(/\/+$/,'')+'/auth/v1/user',{headers:{apikey:options.cfg.publishableKey,Authorization:'Bearer '+session.access_token},cache:'no-store'});
-  if(!response.ok)return false;
+  // Temporary server/network failure is not a revoked pilot authorization.
+  // Fail closed for writes, but keep retrying authorization on the same account.
+  if(!response.ok){if(response.status>=500||[408,425,429].includes(response.status))throw Error('Autorización HTTP '+response.status);return false}
   const verified=await response.json();
   return verified?.id===options.uid&&verified?.app_metadata?.mc_sync_v4_pilot===true&&MC_ACCOUNT_ID===options.uid&&DBN===options.dbName&&db===options.database;
  }
@@ -28,7 +30,9 @@
   lastUploads:0,lastDownloads:0,lastConflicts:0,pending:null};
  let job=null,activeIdentity=null,timer=null,pendingRetryMode=null,lastOnReturn=0,retryMs=5000,afterJobPush=false,afterJobRefresh=false;
  function reschedulePending(sent, retryMode='push'){
-  if(!candidate()||!STATE.enabled||!sent||!Number(sent.pending)||timer)return;
+  // The timer does not authorize transport; every work() call verifies the
+  // server pilot claim before starting any read or write.
+  if(!candidate()||!sent||!Number(sent.pending)||timer)return;
   const errors=sent.conflicts||[];
   const retryable=errors.length>0&&errors.every(e=>
    /(?:HTTP 5\d\d|HTTP 429|HTTP 408|HTTP 425|Failed to fetch|Load failed|Network request failed|NetworkError|network|sin conexión|timeout|offline)/i.test(String(e.reason||'')));
