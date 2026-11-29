@@ -21,3 +21,15 @@ test('both destinations preserve the exact displayed cover, not a duplicate sour
   assert.ok(notices[0].includes('NO se guardó la portada'));
  }
 });
+
+test('Maestro transfers carry a stable central link and keep a separate personal ID',async()=>{
+ const central='11111111-1111-4111-8111-111111111111',publicUrl='https://example.test/86.jpg';
+ for(const status of ['In Collection','On Wish List']){
+  const selected={id:'static-86',masterComicId:central,issueNr:'86',title:'Batman',coverUrl:publicUrl,coverKey:'foreign-key'};
+  const records=[],window={mcSharedCovers:async()=>({}),mcMasterCoverKey:()=>''};
+  const MCMasterUI={activeDisplayedRows:[selected],collectionKey:'batman'};
+  const add=new Function('MCMasterUI','window','mcMasterEnrichRows','cleanComic','uuid','putStore','CoverVault','toast','openMasterCollection','console','return '+transfer)(MCMasterUI,window,async()=>[selected],x=>x,()=> 'personal-id',async(_,c)=>records.push(c),null,()=>{},async()=>{},console);
+  await add(selected.id,status);
+  assert.equal(records[0].id,'personal-id');assert.equal(records[0].masterComicId,central);assert.equal(records[0].masterSourceId,'static-86');assert.equal(records[0].coverKey,'');assert.equal(records[0].coverUrl,publicUrl);assert.equal(records[0].status,status);
+ }
+});

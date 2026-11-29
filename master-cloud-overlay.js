@@ -47,7 +47,7 @@
     const issues=await response.json();
     if(!Array.isArray(issues))throw Error('Maestro central: formato de números incorrecto');
     for(const issue of issues)result.push({
-     id:'cloud-master-'+issue.id,publisher:group.publisher,
+     id:'cloud-master-'+issue.id,masterComicId:String(issue.id),publisher:group.publisher,
      catalogHeader:group.title,series:group.title,volume:group.volume||'',
      stage:group.stage||'',startYear:group.start_year?String(group.start_year):'',
      issueNr:String(issue.issue_number||''),issue:String(issue.issue_number||''),
@@ -87,7 +87,7 @@
     const previous=merged[i],patch={};
     for(const field of ['title','publicationDate','isbn','barcode','coverUrl'])
      if(r[field]!==undefined&&r[field]!==null&&String(r[field]).trim())patch[field]=r[field];
-    merged[i]={...previous,...patch,cloudMasterId:r.id};
+    merged[i]={...previous,...patch,cloudMasterId:r.id,masterComicId:r.masterComicId};
    }
   }
   return merged;
@@ -133,7 +133,7 @@
   try{
    await window.mcMasterSubmitProposal({publisher:comic.publisher,seriesTitle:comic.catalogHeader||comic.series,
     issueNumber:comic.issueNr||comic.issue,title:title.trim(),
-    targetComicId:String(comic.id||'').startsWith('cloud-master-')?String(comic.id).slice(13):undefined});
+    targetComicId:comic.masterComicId||(String(comic.id||'').startsWith('cloud-master-')?String(comic.id).slice(13):undefined)});
    window.toast?.('Corrección recibida. Pendiente de revisión.');
   }catch(error){window.toast?.('No se pudo enviar la corrección: '+error.message)}
   finally{button.disabled=false}
