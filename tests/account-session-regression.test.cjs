@@ -184,3 +184,17 @@ test('tracked local deletion preserves recoverable metadata and original ancesto
  writes.length=0;run(undefined,undefined);assert.equal(writes.length,0);
  run(edited,{uid:'other'});assert.equal(aborted,true);assert.equal(writes.length,0);
 });
+
+
+test('editing a linked comic preserves its master identity and resets proof only for a replacement cover',async()=>{
+ const source=fs.readFileSync(path.join(root,'app8.js'),'utf8');
+ const line=source.split('\n').find(x=>x.startsWith('saveComic=async function(id,mode='));assert.ok(line);
+ const original={id:'personal-1',masterComicId:'11111111-1111-4111-8111-111111111111',masterSourceId:'static-86',issueNr:'86',coverKey:'old-key',coverSha256:'a'.repeat(64),coverSyncPending:true,coverSyncedAt:'old-ack',coverSourceUrl:'https://example.test/old.jpg'};
+ for(const replacement of ['', 'https://example.test/new.jpg']){
+  let saved;
+  const ctx={saveComic:null,getStore:async()=>original,val:k=>k==='issueNr'?'86':k==='coverUrl'?replacement:'',cleanComic:r=>r,document:{getElementById:()=>null},allStore:async()=>[],putStore:async(_,r)=>{saved=r},window:{},toast:()=>{}};
+  vm.runInNewContext(line,ctx);await ctx.saveComic(original.id,'stay');
+  assert.equal(saved.masterComicId,original.masterComicId);assert.equal(saved.masterSourceId,original.masterSourceId);
+  assert.equal(saved.coverKey,replacement?'':original.coverKey);assert.equal(saved.coverSha256,replacement?'':original.coverSha256);assert.equal(saved.coverSyncedAt,replacement?'':original.coverSyncedAt);assert.equal(saved.coverSyncPending,!replacement);
+ }
+});

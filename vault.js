@@ -71,7 +71,8 @@
   }
   await cachePut(key,blob);
   const updated={...comic,coverKey:key,coverSourceUrl:sourceUrl,coverUrl:'',coverSyncPending:true,coverRejectedSourceUrl:'',coverRejectedAt:''};
-  if(pilot){updated.coverSha256=sha;updated.coverSyncedAt=''}
+  // A replacement cover must never inherit the preceding image's checksum or ACK.
+  updated.coverSha256=sha;updated.coverSyncedAt='';
   await putStore('comics',updated);return updated
  }
  async function syncOne(comic){if(!comic?.id||!comic.coverKey)throw Error('Ficha sin portada local');let blob=await cacheGet(comic.coverKey);if(!blob&&/^https?:\/\//i.test(String(comic.coverSourceUrl||''))){blob=await fetchAndCompress(comic.coverSourceUrl);await cachePut(comic.coverKey,blob)}if(!blob)throw Error('La copia local de la portada no está disponible');await upload(comic.coverKey,blob);const updated={...comic,coverSyncPending:false,coverSyncedAt:new Date().toISOString()};await putStore('comics',updated);return updated}
