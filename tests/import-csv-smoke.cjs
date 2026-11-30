@@ -50,6 +50,9 @@ ctx.cleanComic=x=>x;
 vm.runInContext(take('function mcImportMap(raw){','function mcImportKey('),ctx);
 const classified=ctx.mcImportMap({Universo:'DC',Personaje:'Batman',Grupo:'Histórico',Personajes:'Robin'});
 assert.equal(classified.universe,'DC');assert.equal(classified.character,'Batman');assert.equal(classified.group,'Histórico');assert.equal(classified.characters,'Robin');
+for(const [input,singular,plural] of [[{Personajes:'Robin',Personaje:'Batman'},'Batman','Robin'],[{Personajes:'Robin'},undefined,'Robin'],[{Personaje:'Batman'},'Batman',undefined],[{character:'Batman',characters:'Robin'},'Batman','Robin']]){
+ const mapped=ctx.mcImportMap(input);assert.equal(mapped.character,singular);assert.equal(mapped.characters,plural);
+}
 const editor=fs.readFileSync('app3.js','utf8'),save=fs.readFileSync('app4.js','utf8'),cover=fs.readFileSync('app8.js','utf8');
 assert(editor.includes("fld('universe','Universo',r.universe)"));assert(editor.includes("fld('character','Personaje',r.character)"));
 assert(save.includes("personaje:'character',character:'character'"));

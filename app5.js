@@ -17,6 +17,15 @@ function mcImportMap(raw){
  const normalize=k=>String(k).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[_\\s-]+/g,' ').trim();
  const keys=Object.keys(raw),obj={};
  for(const [field,terms] of Object.entries(aliases)){const key=keys.find(k=>terms.some(t=>normalize(k)===normalize(t)));if(key&&raw[key]!==undefined)obj[field]=raw[key]}
+ // These headers must remain independent, including when both are present.
+ delete obj.character;
+ delete obj.characters;
+ for(const [header,value] of Object.entries(raw)){
+  switch(String(header).trim().toLowerCase()){
+   case 'character': case 'personaje': obj.character=value;break;
+   case 'characters': case 'personajes': obj.characters=value;break;
+  }
+ }
  if(typeof obj.authors==='string')obj.authors={unclassified:obj.authors};
  if(typeof obj.authorRoles==='string'&&obj.authorRoles.trim())obj.authors={...(obj.authors||{}),unclassified:obj.authorRoles};
  delete obj.authorRoles;
