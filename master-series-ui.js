@@ -90,7 +90,7 @@ renderMaster=async function(){
      enriched=enriched.filter(r=>!/^astro\s*city(?:\b|\s|:)/i.test(String(r.catalogHeader||r.series||'').trim())||String(r.id||'').startsWith('mc-ecc-astro-city-album-familia-'));
    }
  }
- const coverFor=r=>{const key=typeof window.mcMasterCoverKey==='function'?window.mcMasterCoverKey(r):'';return key&&sharedCovers[key]?{...r,coverUrl:sharedCovers[key]}:r};
+ const coverFor=r=>{const key=typeof window.mcMasterCoverKey==='function'?window.mcMasterCoverKey(r):'';const url=sharedCovers[key]||window.mcMasterApprovedCover?.(r,sharedCovers);return url?{...r,coverUrl:url}:r};
  const coverRank=r=>{const n=String(r.issueNr||r.issue||'').trim();return /^(?:0*1)(?:\D|$)/.test(n)?0:1};
  const groups=new Map();
  for(const original of enriched){const r=coverFor(original);const key=mcMasterGroupKey(r);if(!groups.has(key))groups.set(key,{sample:r,cover:null,count:0});const g=groups.get(key);g.count++;if(mcSENorm(r.publisher)==='novaro'&&mcSENorm(r.catalogHeader||r.series)==='batman'&&String(r.startYear)==='1954'&&!String(r.stage||'').trim()){if(!g.uniqueIssueNumbers)g.uniqueIssueNumbers=new Set();const issue=String(r.issueNr||r.issue||'').trim();if(/^0*\d+$/.test(issue))g.uniqueIssueNumbers.add(Number(issue));}if(r.coverUrl&&(!g.cover||coverRank(r)<coverRank(g.cover)))g.cover=r}

@@ -43,7 +43,7 @@
    const primary=options.find(r=>!String(r.stage||'').toLowerCase().includes('aguila'))||options[0];
    const identity=window.mcMasterCoverKey(primary);
    if(!identity)throw Error('Identidad bibliográfica no verificable: '+n);
-   if(approved[identity])continue; // Never replace existing published covers.
+   if(approved[identity]||window.mcMasterApprovedCover?.(primary,approved))continue; // Never replace existing published covers.
    jobs.push({n,file,identity,isbn:primary.isbn||null});
   }
   if(!confirm('Publicar '+jobs.length+' portadas nuevas de Batman Novaro en el Maestro compartido? Las '+(selected.size-jobs.length)+' ya publicadas se omitirán.'))return;

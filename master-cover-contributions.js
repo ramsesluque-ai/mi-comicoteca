@@ -17,6 +17,19 @@ window.mcMasterCoverKey=function(r){
  if(!clean(fields[0])||!clean(fields[1])||!clean(fields[5]))return r?.id?'record:'+String(r.id):'';
  return 'issue:'+fields.map(x=>encodeURIComponent(clean(x))).join('|');
 };
+// The main Batman 1954 series and its Aguila navigation group can contain
+// the same dated issue. Use the other stage only when the exact publication
+// date and volume agree; never cross into Avestruz, Colibri or another year.
+window.mcMasterApprovedCover=function(row,index){
+ const key=window.mcMasterCoverKey(row);
+ if(index?.[key])return index[key];
+ const date=String(row?.publicationDate||'').trim();
+ const stage=clean(row?.stage).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ if(clean(row?.publisher)!=='novaro'||clean(row?.catalogHeader||row?.series)!=='batman'||String(row?.startYear)!=='1954'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!['','serie aguila'].includes(stage)||!key.startsWith('issue:'))return '';
+ const other=stage?'':'Serie Águila';
+ const alternate=window.mcMasterCoverKey({...row,stage:other});
+ return index?.[alternate]||'';
+};
 // PostgREST caps rows per response; read all approved covers in stable pages.
 // Do not replace a complete cache with a partial response if one page fails.
 let approvedRead=null;
