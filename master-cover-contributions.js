@@ -17,13 +17,30 @@ window.mcMasterCoverKey=function(r){
  if(!clean(fields[0])||!clean(fields[1])||!clean(fields[5]))return r?.id?'record:'+String(r.id):'';
  return 'issue:'+fields.map(x=>encodeURIComponent(clean(x))).join('|');
 };
+// PostgREST caps rows per response; read all approved covers in stable pages.
+// Do not replace a complete cache with a partial response if one page fails.
+let approvedRead=null;
 window.mcSharedCovers=async function(force=false){
  if(!force&&Date.now()-lastRead<60000)return approved;
+ if(approvedRead)return approvedRead;
  const c=cfg();if(!c.url||!c.publishableKey)return approved;
- try{const rows=await checked(c.url+'/rest/v1/'+APPROVED+'?select=identity_key,cover_url',{headers:{apikey:c.publishableKey}});
-  approved=Object.fromEntries(rows.map(x=>[String(x.identity_key||''),x.cover_url]));lastRead=Date.now();
- }catch(e){console.warn('Aportaciones compartidas no disponibles',e)}
- return approved;
+ approvedRead=(async()=>{
+  try{
+   const next=Object.create(null),pageSize=500;
+   let offset=0;
+   for(;;){
+    const rows=await checked(c.url+'/rest/v1/'+APPROVED+'?select=identity_key,cover_url&order=identity_key.asc&limit='+pageSize+'&offset='+offset,{headers:{apikey:c.publishableKey}});
+    if(!Array.isArray(rows))throw Error('Respuesta de portadas no válida');
+    for(const row of rows){if(row.identity_key&&row.cover_url)next[String(row.identity_key)]=row.cover_url}
+    if(!rows.length)break;
+    // Advance by actual rows, even if the server configures a lower cap.
+    offset+=rows.length;
+   }
+   approved=next;lastRead=Date.now();
+  }catch(e){console.warn('Aportaciones compartidas no disponibles',e)}
+  return approved;
+ })();
+ try{return await approvedRead}finally{approvedRead=null}
 };
 window.mcProposeMasterCover=function(encoded){
  const x=((typeof MCMasterUI!=='undefined'?MCMasterUI.activeIssueRows:[])).find(y=>String(y.id)===decodeURIComponent(encoded));
