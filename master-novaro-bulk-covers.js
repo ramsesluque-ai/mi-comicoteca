@@ -8,7 +8,7 @@
  const OWNER='0bcbe06d-263d-4ac1-a516-355d27d417f1';
  const config=()=>window.MI_COMICOTECA_CLOUD||{};
  const session=()=>{for(const storage of [sessionStorage,localStorage]){try{const s=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');if(s?.access_token&&s?.user?.id)return s}catch(_){}}return null};
- const numberOf=file=>{const m=/^(?:batman[_ -]*)?0*([1-9][0-9]*)\.(?:jpg|jpeg|png|webp)$/i.exec(file.name);return m?Number(m[1]):0};
+ const numberOf=file=>{const m=/^(?:batman[_ -]*)?0*([1-9][0-9]*)(?:\s*\(\d+\))?\.(?:jpg|jpeg|png|webp)$/i.exec(file.name);return m?Number(m[1]):0};
  async function run(files,status,button){
   const c=config(),s=session();
   if(!s||s.user.id!==OWNER||!c.url||!c.publishableKey)throw Error('Acceso reservado al administrador');
@@ -16,7 +16,7 @@
   const me=await fetch(c.url+'/auth/v1/user',{headers:h});
   const user=await me.json().catch(()=>({}));
   if(!me.ok||user.id!==OWNER)throw Error('No se ha verificado la sesión del administrador');
-  const rows=await window.mcMasterLoadPublisher('Novaro');
+  const rows=await mcMasterLoadPublisher('Novaro');
   const matches=new Map();
   for(const row of rows){
    const n=Number(row.issueNr||row.issue);
@@ -65,9 +65,9 @@
    status.textContent='Publicadas '+done+' portadas. Abre de nuevo la colección para verlas.';
   }finally{button.disabled=false}
  }
- window.mcNovaroBulkMount=function(){
+ window.mcNovaroBulkMount=function(publisher){
   const body=document.getElementById('masterbody');
-  if(!body||body.querySelector('#mcNovaroBulk')||String(window.filters?.publisher||'').toLowerCase()!=='novaro')return;
+  if(!body||body.querySelector('#mcNovaroBulk')||String(publisher||document.getElementById('mpub')?.value||'').trim().toLowerCase()!=='novaro')return;
   const s=session();if(s?.user?.id!==OWNER)return;
   const wrapper=document.createElement('div');
   wrapper.id='mcNovaroBulk';

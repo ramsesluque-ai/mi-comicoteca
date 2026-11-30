@@ -152,6 +152,7 @@ renderMaster=async function(){
    body.appendChild(section);
  }
  bind();
+ window.mcNovaroBulkMount?.(pub);
 };
 // Personal-only candidates are NOT verified Maestro issues. Keep their provenance
 // explicit and use the Maestro issue layout rather than the personal collection modal.
