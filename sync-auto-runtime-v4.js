@@ -29,6 +29,12 @@
  const STATE={enabled:RELEASE_APPROVED,running:false,scheduled:false,lastError:null,lastSuccessful:null,
   lastUploads:0,lastDownloads:0,lastConflicts:0,pending:null};
  let job=null,activeIdentity=null,timer=null,pendingRetryMode=null,lastOnReturn=0,retryMs=5000,afterJobPush=false,afterJobRefresh=false;
+ function timerIdentity(){
+  return {uid:typeof MC_ACCOUNT_ID==='string'?MC_ACCOUNT_ID:null,dbName:typeof DBN==='string'?DBN:null,database:typeof db!=='undefined'?db:null};
+ }
+ function sameTimerAccount(identity){
+  return identity.uid===MC_ACCOUNT_ID&&identity.dbName===DBN&&identity.database===db;
+ }
  function reschedulePending(sent, retryMode='push'){
   // The timer does not authorize transport; every work() call verifies the
   // server pilot claim before starting any read or write.
@@ -47,9 +53,12 @@
   const delay=retryMs;
   retryMs=Math.min(retryMs*2,300000);
   pendingRetryMode=retryMode;
+  const identity=timerIdentity();
   timer=setTimeout(()=>{
    timer=null;pendingRetryMode=null;
-   STATE.scheduled=false;emit();
+   STATE.scheduled=false;
+   if(!sameTimerAccount(identity)){retryMs=5000;return}
+   emit();
    work(retryMode).catch(e=>console.warn('MI COMICTECA retry de sincronización pendiente',e));
   },delay);
   STATE.scheduled=true;emit();
@@ -176,7 +185,12 @@
   if(timer){clearTimeout(timer);timer=null}
   pendingRetryMode=nextMode;
   STATE.scheduled=true;emit();
-  timer=setTimeout(()=>{timer=null;pendingRetryMode=null;STATE.scheduled=false;emit();work(nextMode).catch(e=>console.warn('MI COMICTECA auto-upload pendiente',e))},800);
+  const identity=timerIdentity();
+  timer=setTimeout(()=>{
+   timer=null;pendingRetryMode=null;STATE.scheduled=false;
+   if(!sameTimerAccount(identity)){retryMs=5000;return}
+   emit();work(nextMode).catch(e=>console.warn('MI COMICTECA auto-upload pendiente',e))
+  },800);
  }
  function onReturn(){
   if(!candidate()||root.document?.hidden||Date.now()-lastOnReturn<120000)return;

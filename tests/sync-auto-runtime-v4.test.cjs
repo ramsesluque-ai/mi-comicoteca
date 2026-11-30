@@ -624,3 +624,18 @@ test('pilot authorization transient outage retries without starting an unauthori
  const [id,t]=[...timers.entries()][0];timers.delete(id);t.fn();for(let i=0;i<30;i++)await Promise.resolve();
  assert.equal(auth,2);assert.equal(uploads,1);assert.equal(api.enabled,true);assert.equal(timers.size,0);
 });
+
+
+test('a scheduled retry cannot start a transport against another private account',async()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../sync-auto-runtime-v4.js'),'utf8').replace('const RELEASE_APPROVED=false','const RELEASE_APPROVED=true');
+ const uid='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+ const timers=new Map();let seq=0;const calls=[];
+ const win={MCAutoCoversV4:{},MCAutoSyncV4:{uploadQueued:async o=>{calls.push(o.uid);return {pending:1,conflicts:[{reason:'HTTP 503'}]}}},dispatchEvent:()=>{}};
+ const ctx={window:win,db:{},DBN:'comicteca-user-'+uid,MC_ACCOUNT_ID:uid,MC_IMPORT_TEST:false,CustomEvent:class{constructor(type,options){this.type=type;this.detail=options.detail}},console,Promise,Date,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,ms});return id},clearTimeout:id=>timers.delete(id)};
+ vm.runInNewContext(source,ctx);await win.MCAutoSyncRuntimeV4.uploadQueued();
+ assert.equal(timers.size,1);const [id,t]=[...timers.entries()][0];timers.delete(id);
+ ctx.MC_ACCOUNT_ID=other;ctx.DBN='comicteca-user-'+other;ctx.db={};t.fn();
+ for(let i=0;i<20;i++)await Promise.resolve();
+ assert.deepEqual(calls,[uid]);assert.equal(timers.size,0);
+ assert.equal(win.MCAutoSyncRuntimeV4.getStatus().scheduled,false);
+});
