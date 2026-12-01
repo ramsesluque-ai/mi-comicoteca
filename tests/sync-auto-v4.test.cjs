@@ -141,3 +141,16 @@ test('a stale base permits only converged remote fields; divergent edits still c
  assert.equal(engine.decidePush({local:{...local,title:'Different'},remote:remote(server),baseline:b}).action,'conflict');
  assert.equal(engine.decidePush({local,remote:remote({...server,coverKey:'new-cover'}),baseline:b}).action,'conflict');
 });
+
+
+test('independent desktop and mobile edits are rebased without overwriting the remote change',()=>{
+ const original={...A,title:'Original',status:'In Collection',notes:''};
+ const changed={...original,title:'Changed on mobile'};
+ const local={...original,status:'On Wish List'};
+ const base={record:original,version:'2026-11-20T10:00:00Z'};
+ const entry={id:A.id,op:'save',preEditRecord:original};
+ const d=engine.decideQueuedPush({entry,local,remote:remote(changed),baseline:base});
+ assert.equal(d.action,'rebase');assert.deepEqual(d.record,{...changed,status:'On Wish List'});
+ assert.equal(engine.decideQueuedPush({entry,local:{...local,title:'Changed on PC'},remote:remote(changed),baseline:base}).action,'conflict');
+ assert.equal(engine.decideQueuedPush({entry,local,remote:remote({...changed,coverKey:'replacement'}),baseline:base}).action,'conflict');
+});

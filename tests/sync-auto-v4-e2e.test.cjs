@@ -500,3 +500,21 @@ test('mobile header change followed by desktop reversal and Wishlist with stale 
  const result=await sync.uploadQueued(opts(pc));assert.equal(result.uploaded,1);assert.equal(result.pending,0);
  assert.equal((await sync.pull(opts(mobile))).downloaded,1);assert.deepEqual(mobile.stores.comics.get(original.id),changed);
 });
+
+
+test('non-overlapping edits are atomically rebased and sent in the next queued CAS revision',async()=>{
+ const server=backend(),mobile=new MemoryDb(),pc=new MemoryDb();session(UID,'token-primary');
+ const comic={id:'c_independent',title:'Original',status:'In Collection',notes:''};
+ const opts=database=>({database,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher});
+ mobile.stores.comics.set(comic.id,comic);mobile.stores.sync_outbox.set(comic.id,{id:comic.id,uid:UID,rev:'new'});
+ assert.equal((await sync.uploadQueued(opts(mobile))).uploaded,1);await sync.pull(opts(pc));
+ const phone={...comic,title:'Changed on mobile'},desktop={...comic,status:'On Wish List'};
+ mobile.stores.comics.set(comic.id,phone);mobile.stores.sync_outbox.set(comic.id,{id:comic.id,uid:UID,rev:'phone',preEditRecord:comic});
+ pc.stores.comics.set(comic.id,desktop);pc.stores.sync_outbox.set(comic.id,{id:comic.id,uid:UID,rev:'desktop',preEditRecord:comic});
+ assert.equal((await sync.uploadQueued(opts(mobile))).uploaded,1);
+ const first=await sync.uploadQueued(opts(pc));assert.equal(first.prepared,1);assert.equal(first.pending,1);
+ assert.deepEqual(pc.stores.comics.get(comic.id),{...phone,status:'On Wish List'});
+ const second=await sync.uploadQueued(opts(pc));assert.equal(second.uploaded,1);assert.equal(second.pending,0);
+ assert.equal((await sync.pull(opts(mobile))).downloaded,1);assert.deepEqual(mobile.stores.comics.get(comic.id),{...phone,status:'On Wish List'});
+ assert.equal(server.maps.get(OTHER).size,0);
+});

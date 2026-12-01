@@ -114,6 +114,27 @@
  // A durable delete intent takes precedence over a surviving local row.
  // Until the authenticated CAS tombstone RPC is deployed and E2E-tested,
  // never ACK, insert or update a queued deletion (including legacy op names).
+ // Reconcile independent changes against a known common ancestor.
+ // Restrict automatic rebasing to edits that do not alter any cover field
+ // or record identity. Divergent edits to the same field stay pending.
+ function rebaseIndependent({local,remote,baseline}){
+  if(!local||!remote?.record||remote.deleted||local.deleted||!baseline?.record||
+     !Number.isFinite(Date.parse(baseline.version))||!Number.isFinite(Date.parse(remote.version)))return null;
+  const base=baseline.record,cloud=remote.record;
+  if(base.id!==local.id||cloud.id!==local.id)return null;
+  const fields=new Set([...Object.keys(base),...Object.keys(local),...Object.keys(cloud)]);
+  const value=(row,key)=>Object.hasOwn(row,key)?json(row[key]):undefined;
+  const result={...cloud};
+  for(const key of fields){
+   const b=value(base,key),l=value(local,key),c=value(cloud,key);
+   if(l===c)continue;
+   if(/^cover/i.test(key))return null;
+   if(l===b)continue; // keep the remote-only change
+   if(c!==b)return null; // actual simultaneous edit of the same field
+   if(Object.hasOwn(local,key))result[key]=local[key];else delete result[key];
+  }
+  return result;
+ }
  function decideQueuedPush({entry,local,remote,baseline}){
   if(entry?.op==='delete'||entry?.op==='remove')
    return {action:'conflict',reason:'baja-pendiente-de-tombstone-CAS'};
@@ -133,7 +154,12 @@
     return decidePush({local,remote,baseline:{record:prior,version:remote.version}});
    }
   }
-  return decidePush({local,remote,baseline});
+  const decision=decidePush({local,remote,baseline});
+  if(decision.action==='conflict'&&decision.reason==='cambio-concurrente-en-la-nube'){
+   const merged=rebaseIndependent({local,remote,baseline});
+   if(merged&&json(merged)!==json(local))return {action:'rebase',record:merged,version:remote.version};
+  }
+  return decision;
  }
  function commitLocal(database,{updates,uid,skipped=[]}){
   if(!updates.length)return Promise.resolve(0);
@@ -274,6 +300,13 @@
     const remote=await lookup({uid,session,cfg,id:entry.id,fetcher});
     const decision=decideQueuedPush({entry,local,remote,baseline});
     if(decision.action==='conflict'){stats.conflicts.push({id:entry.id,reason:decision.reason});continue}
+    if(decision.action==='rebase'){
+     // Persist the merged value and its newly verified cloud ancestor in
+     // one transaction. A later queued revision still needs a CAS write.
+     await stagePreparedCover(database,{uid,original:local,expectedRev:entry.rev,
+       updated:decision.record,remoteBaseline:remote});
+     stats.prepared++;continue;
+    }
     // Convert HTTPS linked covers only for records the user has SAVED; never
     // bulk-convert the original 16.523 remote records or change them silently.
     if(local&&!local.coverKey&&/^https:\/\//i.test(String(local.coverUrl||''))){

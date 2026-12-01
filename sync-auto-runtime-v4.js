@@ -225,7 +225,35 @@
    setTimeout(poll,20000);
   }
  }
- const api={get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ // Read-only pilot inspection: report only field names, revision/version
+ // information, and the decision, never values, credentials or binaries.
+ async function inspectPending(){
+  const options=context();
+  if(options.uid!==PILOT_UID||!await authorize(options))throw Error('Diagnóstico reservado al piloto autorizado');
+  const identity=timerIdentity(),engine=root.MCAutoSyncV4;
+  let session;
+  for(const store of [root.localStorage,root.sessionStorage]){
+   try{const item=JSON.parse(store.getItem('mc_supabase_session_v1')||'null');if(item?.user?.id===options.uid&&item.access_token){session=item;break}}catch(_){}
+  }
+  if(!session)throw Error('Sesión no disponible');
+  const entries=(await engine.txRows(options.database,'sync_outbox')).filter(x=>x.uid===options.uid);
+  const items=[];
+  const canon=x=>x===undefined?undefined:root.MCSyncV3Core.canonical(x);
+  const diff=(a,b)=>a&&b?[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>canon(a[k])!==canon(b[k])):null;
+  for(const entry of entries.slice(0,20)){
+   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
+   const local=await engine.txOne(options.database,'comics',entry.id),stored=await engine.txOne(options.database,'sync_baseline',entry.id);
+   const base=stored?.uid===options.uid?stored:null;
+   const remote=await engine.lookup({uid:options.uid,session,cfg:options.cfg,id:entry.id});
+   try{
+    const plan=engine.decideQueuedPush({entry,local,remote,baseline:base});
+    items.push({id:entry.id,action:plan.action,reason:plan.reason||null,hasBaseline:!!base,hasPreEdit:!!entry.preEditRecord,baseVersion:base?.version||null,remoteVersion:remote?.version||null,remoteVsBase:diff(remote?.record,base?.record),remoteVsPreEdit:diff(remote?.record,entry.preEditRecord),localVsPreEdit:diff(local,entry.preEditRecord)});
+   }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
+  }
+  if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
+  return {version:'20261201-independent1',pending:entries.length,items,status:{...STATE}};
+ }
+ const api={inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
