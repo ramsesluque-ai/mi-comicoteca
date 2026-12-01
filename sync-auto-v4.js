@@ -146,6 +146,9 @@
    return {action:'conflict',reason:'baja-pendiente-de-tombstone-CAS'};
   if(entry?.op!=null&&entry?.op!=='save'&&entry?.op!=='import')
    return {action:'conflict',reason:'operacion-outbox-no-admitida'};
+  // Never send a stale local copy in place of an explicitly queued edit.
+  if(entry?.desiredRecord&&(!local||json(entry.desiredRecord)!==json(local)))
+   return {action:'conflict',reason:'edicion-pendiente-no-coincide-con-copia-local'};
   // Old devices may have a clean cached record but no recorded baseline.
   // Only an exact match with the authenticated remote record can establish
   // the missing common ancestor. Never infer it from timestamps or fields.
@@ -167,12 +170,16 @@
   }
   return decision;
  }
+ function history(tx,{uid,id,before,after,operation}){
+  const rev='sync-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+  tx.objectStore('settings').add({key:'mc-history:'+uid+':'+rev,id,uid,rev,operation,at:new Date().toISOString(),before:before??null,after:after??null});
+ }
  function commitLocal(database,{updates,uid,skipped=[]}){
   if(!updates.length)return Promise.resolve(0);
   return new Promise((resolve,reject)=>{
    let tx,performed=0,failed=false;
    try{
-    tx=database.transaction(['comics','sync_outbox','sync_baseline'],'readwrite');
+    tx=database.transaction(['comics','sync_outbox','sync_baseline','settings'],'readwrite');
     const comics=tx.objectStore('comics'),outbox=tx.objectStore('sync_outbox'),baseline=tx.objectStore('sync_baseline');
     const abort=()=>{if(!failed){failed=true;try{tx.abort()}catch(_){}}};
     for(const u of updates){
@@ -187,7 +194,10 @@
        if(dirty||!((row===undefined&&u.original===undefined)||(row!==undefined&&u.original!==undefined&&json(row)===json(u.original)))){
         skipped.push({id:u.id,reason:'modificacion-local-durante-descarga'});return
        }
-       if(u.type==='download'){comics.put(u.record);performed++}
+       if(u.type==='download'){
+        history(tx,{uid,id:u.id,before:row,after:u.record,operation:'download'});
+        comics.put(u.record);performed++
+       }
        baseline.put({id:u.id,uid,record:u.record,version:u.version,at:new Date().toISOString()});
       }catch(_){abort()}
      };
@@ -219,7 +229,7 @@
       if(differs){
        if(!queued||queued.rev===expectedRev){
         outbox.put({id,uid,rev:'race-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),
-          createdAt:new Date().toISOString(),op:live===undefined?'delete':'save'});
+          createdAt:new Date().toISOString(),op:live===undefined?'delete':'save',...(live===undefined?{deletedRecord:record}:{desiredRecord:live,preEditRecord:record})});
        }
       }else if(queued?.rev===expectedRev){
        outbox.delete(id);cleared=true;
@@ -242,7 +252,7 @@
  function stagePreparedCover(database,{uid,original,expectedRev,updated,remoteBaseline=null}){
   return new Promise((resolve,reject)=>{
    try{
-    const tx=database.transaction(['comics','sync_outbox','sync_baseline'],'readwrite');
+    const tx=database.transaction(['comics','sync_outbox','sync_baseline','settings'],'readwrite');
     const comics=tx.objectStore('comics'),outbox=tx.objectStore('sync_outbox'),base=tx.objectStore('sync_baseline');
     let live,queued,hasComic=false,hasQueued=false,failed=false;
     const abort=()=>{if(!failed){failed=true;try{tx.abort()}catch(_){}}};
@@ -252,10 +262,11 @@
       if(!live||json(live)!==json(original)||queued?.uid!==uid||queued?.rev!==expectedRev){
        abort();return;
       }
+      history(tx,{uid,id:updated.id,before:live,after:updated,operation:'prepare'});
       comics.put(updated);
       outbox.put({id:updated.id,uid,
         rev:'cover-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),
-        op:'save',createdAt:new Date().toISOString(),...(queued.preEditRecord?{preEditRecord:queued.preEditRecord}:{})});
+        op:'save',desiredRecord:updated,createdAt:new Date().toISOString(),...(queued.preEditRecord?{preEditRecord:queued.preEditRecord}:{})});
       if(remoteBaseline){
        base.put({id:updated.id,uid,record:remoteBaseline.record,
         version:remoteBaseline.version,at:new Date().toISOString()});

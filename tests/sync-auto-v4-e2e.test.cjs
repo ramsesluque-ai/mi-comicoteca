@@ -8,7 +8,7 @@ const OTHER='22222222-2222-4222-8222-222222222222';
 const cfg={url:'https://example.supabase.co',publishableKey:'pk'};
 class MemoryDb {
  constructor(){
-  this.stores={comics:new Map(),sync_outbox:new Map(),sync_baseline:new Map()};
+  this.stores={comics:new Map(),sync_outbox:new Map(),sync_baseline:new Map(),settings:new Map()};
   this.objectStoreNames={contains:k=>Object.hasOwn(this.stores,k)};
  }
  transaction(names){
@@ -35,7 +35,7 @@ class MemoryDb {
      count:()=>req(()=>store.size),
      getAll:()=>req(()=>[...store.values()]),
      getAllKeys:()=>req(()=>[...store.keys()]),
-     add:value=>req(()=>{if(store.has(value.id))throw Error('duplicate');store.set(value.id,value);return value.id}),
+     add:value=>req(()=>{const key=name==='settings'?value.key:value.id;if(store.has(key))throw Error('duplicate');store.set(key,value);return key}),
      put:value=>req(()=>{store.set(value.id,value);return value.id}),
      delete:key=>req(()=>store.delete(key))
     };
@@ -517,4 +517,13 @@ test('non-overlapping edits are atomically rebased and sent in the next queued C
  const second=await sync.uploadQueued(opts(pc));assert.equal(second.uploaded,1);assert.equal(second.pending,0);
  assert.equal((await sync.pull(opts(mobile))).downloaded,1);assert.deepEqual(mobile.stores.comics.get(comic.id),{...phone,status:'On Wish List'});
  assert.equal(server.maps.get(OTHER).size,0);
+});
+
+test('cloud reconciliation journals previous metadata and rejects stale queued payloads',async()=>{
+ const device=new MemoryDb(),id='recoverable',original={id,character:'Batman',universe:'DC',status:'On Wish List',coverKey:'old-cover'},remote={...original,character:'',universe:'',status:'In Collection'};
+ device.stores.comics.set(id,original);
+ assert.equal(await sync.commitLocal(device,{uid:UID,updates:[{id,original,record:remote,type:'download',version:'2026-12-01T10:00:00Z'}]}),1);
+ const journal=[...device.stores.settings.values()];
+ assert.equal(journal.length,1);assert.deepEqual(journal[0].before,original);assert.deepEqual(journal[0].after,remote);
+ assert.equal(sync.decideQueuedPush({entry:{id,desiredRecord:original},local:remote,remote:{record:remote,version:'2026-12-01T10:00:00Z'}}).reason,'edicion-pendiente-no-coincide-con-copia-local');
 });

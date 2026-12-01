@@ -28,7 +28,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          files=(index.html sw.js comic-ficha-navigation.js app1.js app5.js vault.js sync-auto-v4.js sync-auto-covers-v4.js sync-auto-runtime-v4.js)
+          files=(index.html sw.js comic-ficha-navigation.js app1.js app5.js sync-v2-owner-restore.js vault.js sync-auto-v4.js sync-auto-covers-v4.js sync-auto-runtime-v4.js)
           for attempt in $(seq 1 10); do
             echo "Checking https://micomicteca.es, attempt ${attempt}/10, commit ${GITHUB_SHA}"
             ok=1
@@ -51,7 +51,7 @@ jobs:
             # Verify the exact entry point and script URLs that browsers use,
             # not just artificial cache-busting URLs.
             if curl -fsSL --max-time 18 'https://micomicteca.es/' -o /tmp/mc-root.html && cmp -s index.html /tmp/mc-root.html; then
-              for file in app1.js app5.js sync-auto-v4.js sync-auto-runtime-v4.js sync-auto-covers-v4.js; do
+              for file in app1.js app5.js sync-v2-owner-restore.js sync-auto-v4.js sync-auto-runtime-v4.js sync-auto-covers-v4.js; do
                 asset="$(grep -oE "src=\"${file//./\\.}\\?v=[^\" ]+\"" index.html | head -n1 | cut -d'"' -f2)"
                 if [[ -z "$asset" ]] || ! curl -fsSL --max-time 18 "https://micomicteca.es/$asset" -o "/tmp/mc-browser-$file" || ! cmp -s "$file" "/tmp/mc-browser-$file"; then
                   echo "STALE browser URL: $asset"
