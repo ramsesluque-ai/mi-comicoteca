@@ -104,6 +104,17 @@
   await putCache(uid,key,local);
   return {sha256:proof.sha256,verified:true,uploaded:true};
  }
+ // A metadata-only edit can reuse an already committed immutable cover.
+ // Verify the exact private remote bytes independently of this device's cache.
+ async function verifyExisting({record,uid,session,cfg,fetcher=fetch}){
+  const key=validate({record,uid,session,cfg});
+  check(/^[a-f0-9]{64}$/.test(String(record.coverSha256||'')),'La portada carece de huella verificada');
+  const remote=await getRemote({uid,key,session,cfg,fetcher});
+  check(remote,'La portada privada no está almacenada en Supabase');
+  const proof=await integrity(remote);
+  check(proof.sha256===record.coverSha256,'La portada cloud no coincide con la huella guardada');
+  return {sha256:proof.sha256,verified:true,uploaded:false};
+ }
  async function download({record,uid,session,cfg,fetcher=fetch}){
   const key=validate({record,uid,session,cfg});
   const remote=await getRemote({uid,key,session,cfg,fetcher});
@@ -142,7 +153,7 @@
     coverSourceUrl:link,coverSyncPending:true};
  }
 
- const api={cacheName,cacheUrl,mimeFromBlob,integrity,fromCache,putCache,remoteUrl,uploadUrl,getRemote,upload,download,prepareLinked};
+ const api={cacheName,cacheUrl,mimeFromBlob,integrity,fromCache,putCache,remoteUrl,uploadUrl,getRemote,upload,download,verifyExisting,prepareLinked};
  root.MCAutoCoversV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

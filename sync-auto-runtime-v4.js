@@ -193,7 +193,7 @@
   },800);
  }
  function onReturn(){
-  if(!candidate()||root.document?.hidden||Date.now()-lastOnReturn<120000)return;
+  if(!candidate()||root.document?.hidden||Date.now()-lastOnReturn<5000)return;
   lastOnReturn=Date.now();
   work('both').catch(e=>console.warn('MI COMICTECA recuperación pendiente',e));
  }
@@ -208,6 +208,16 @@
    work('both').catch(e=>console.warn('MI COMICTECA arranque cloud pendiente',e));
   };
   setTimeout(kick,100);
+  if(candidate()&&!RELEASE_APPROVED){
+   const poll=()=>{
+    if(!candidate())return;
+    if(!root.document?.hidden&&!root.MC_CATALOG_BOOT_PENDING&&typeof db!=='undefined'&&db&&!job&&!timer){
+     work('both').catch(e=>console.warn('MI COMICTECA recuperación automática pendiente',e));
+    }
+    setTimeout(poll,20000);
+   };
+   setTimeout(poll,20000);
+  }
  }
  const api={get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};

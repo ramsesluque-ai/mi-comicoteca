@@ -299,7 +299,18 @@
     // the pending flag is itself a local edit with a durable outbox revision.
     if(decision.record?.coverKey){
      assert(typeof coverTransport?.upload==='function','No existe transporte de portadas verificable');
-     const proof=await coverTransport.upload({record:decision.record,uid,session,cfg,fetcher});
+     // A title/status edit does not replace the cover. The authenticated
+     // remote row identifies the same immutable private object and hash.
+     // Verify that object directly instead of requiring a local binary upload.
+     // New or replaced covers still follow the full upload path.
+     const sameCover=decision.action==='update'&&remote?.record?.coverKey===decision.record.coverKey&&
+       /^[a-f0-9]{64}$/.test(String(decision.record.coverSha256||''))&&
+       remote.record.coverSha256===decision.record.coverSha256&&
+       decision.record.coverSyncPending!==true;
+     const proof=sameCover&&typeof coverTransport.verifyExisting==='function'
+       ?await coverTransport.verifyExisting({record:decision.record,uid,session,cfg,fetcher})
+       :await coverTransport.upload({record:decision.record,uid,session,cfg,fetcher});
+     if(sameCover)assert(proof?.sha256===decision.record.coverSha256,'La portada remota no coincide con la huella confirmada');
      assert(proof?.verified&&/^[a-f0-9]{64}$/.test(String(proof.sha256||'')),
        'Storage no ha confirmado la huella SHA-256');
      if(local.coverSyncPending===true||!local.coverSha256){

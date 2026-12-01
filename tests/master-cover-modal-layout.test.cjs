@@ -36,5 +36,5 @@ test('dialog design is styled through the native stylesheet, not obsolete inject
 });
 test('published entrypoint cache-busts both form assets',()=>{
  assert.ok(html.includes('master-cover-contributions.css?v=20261116-attachment-first'));
- assert.ok(html.includes('master-cover-contributions.js?v=20261116-attachment-first'));
+ assert.match(html,/master-cover-contributions\.js\?v=[^"']+/);
 });

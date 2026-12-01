@@ -448,3 +448,35 @@ test('a concurrent save during download defers only its record and applies other
  assert.equal(db.stores.sync_baseline.get(a.id).version,'old');
  assert.equal(db.stores.comics.get(b.id).notes,'Remote update');assert.equal(db.stores.sync_baseline.get(b.id).version,version);
 });
+
+
+test('PC title and Wishlist edit reuses an already verified private cover without local binary upload',async()=>{
+ const server=backend(),mobile=new MemoryDb(),pc=new MemoryDb();
+ session(UID,'token-primary');
+ const hash='a'.repeat(64);
+ const comic={id:'c_pc_return',title:'PRUEBA',status:'In Collection',coverKey:'c_pc_return-hash',coverSha256:hash,coverSyncPending:false};
+ mobile.stores.comics.set(comic.id,comic);
+ mobile.stores.sync_outbox.set(comic.id,{id:comic.id,uid:UID,rev:'mobile'});
+ const transport={upload:async()=>({verified:true,sha256:hash}),download:async()=>({verified:true,sha256:hash})};
+ const opts=database=>({database,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:transport});
+ assert.equal((await sync.uploadQueued(opts(mobile))).uploaded,1);
+ assert.equal((await sync.pull(opts(pc))).downloaded,1);
+ const changed={...comic,title:'Restored title',status:'On Wish List'};
+ pc.stores.comics.set(comic.id,changed);
+ pc.stores.sync_outbox.set(comic.id,{id:comic.id,uid:UID,rev:'pc'});
+ let verifications=0;
+ const result=await sync.uploadQueued({...opts(pc),coverTransport:{upload:async()=>{throw Error('Local binary absent')},verifyExisting:async()=>{verifications++;return {verified:true,sha256:hash}}}});
+ assert.equal(result.uploaded,1);assert.equal(result.pending,0);assert.equal(verifications,1);
+ assert.equal((await sync.pull(opts(mobile))).downloaded,1);
+ assert.deepEqual(mobile.stores.comics.get(comic.id),changed);
+});
+test('existing cover proof with different hash blocks metadata update',async()=>{
+ const server=backend(),pc=new MemoryDb();session(UID,'token-primary');
+ const original={id:'c_pc_invalid_proof',title:'Before',status:'In Collection',coverKey:'old-hash',coverSha256:'a'.repeat(64),coverSyncPending:false};
+ server.maps.get(UID).set('comics:'+original.id,{user_id:UID,local_id:'comics:'+original.id,metadata:{kind:'comics',record:original},updated_at:'2026-11-20T11:00:00Z'});
+ pc.stores.comics.set(original.id,{...original,status:'On Wish List'});
+ pc.stores.sync_baseline.set(original.id,{id:original.id,uid:UID,record:original,version:'2026-11-20T11:00:00Z'});
+ pc.stores.sync_outbox.set(original.id,{id:original.id,uid:UID,rev:'pc'});
+ const result=await sync.uploadQueued({database:pc,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:{upload:async()=>{throw Error('unexpected upload')},verifyExisting:async()=>({verified:true,sha256:'b'.repeat(64)})}});
+ assert.equal(result.uploaded,0);assert.equal(result.pending,1);assert.equal(server.maps.get(UID).get('comics:'+original.id).metadata.record.status,'In Collection');
+});
