@@ -251,9 +251,9 @@
    }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
   }
   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
-  return {version:'20261201-independent1',pending:entries.length,items,status:{...STATE}};
+  return {version:'20261201-browser-update3',pending:entries.length,items,status:{...STATE}};
  }
- const api={inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ const api={release:'20261201-browser-update3',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

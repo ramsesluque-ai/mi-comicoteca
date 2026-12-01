@@ -190,7 +190,7 @@ window.addEventListener('focus',mcRefreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)mcRefreshOnReturn()});
 (async()=>{
  try{await openDB()}catch(e){startupFailure('storage',e);return}
- if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(e=>console.warn('[COMICTECA service worker]',e));
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(e=>console.warn('[COMICTECA service worker]',e));
  try{
   // Wait for all production modules to load before choosing between a genuinely
   // new collection and the account's existing cloud collection.
