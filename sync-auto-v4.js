@@ -80,8 +80,20 @@
    {action:'insert',record:local,mode:'insert',expectedVersion:null};
   if(json(local)===json(remote.record))return {action:'ack',record:remote.record,version:remote.version};
   if(!baseline?.record)return {action:'conflict',reason:'cambios-locales-sin-version-base'};
-  if(json(remote.record)!==json(baseline.record))
-   return {action:'conflict',reason:'cambio-concurrente-en-la-nube'};
+  if(json(remote.record)!==json(baseline.record)){
+   // A previous remote edit can already have been incorporated into the
+   // user's current record even if this device retained an older baseline.
+   // Accept ONLY if every field changed remotely since the acknowledged
+   // ancestor is identical in the current local record. No remote field
+   // may be lost, including the complete private-cover metadata.
+   const base=baseline.record,cloud=remote.record;
+   const field=(record,key)=>Object.hasOwn(record,key)?json(record[key]):undefined;
+   const keys=new Set([...Object.keys(base),...Object.keys(cloud)]);
+   const converged=String(base.id)===String(local.id)&&String(cloud.id)===String(local.id)&&
+    Number.isFinite(Date.parse(baseline.version))&&Number.isFinite(Date.parse(remote.version))&&
+    [...keys].every(k=>field(base,k)===field(cloud,k)||field(local,k)===field(cloud,k));
+   if(!converged)return {action:'conflict',reason:'cambio-concurrente-en-la-nube'};
+  }
   return {action:'update',record:local,mode:'update',expectedVersion:remote.version};
  }
  // Prepare a versioned tombstone only with an explicit pending deletion
@@ -110,12 +122,16 @@
   // Old devices may have a clean cached record but no recorded baseline.
   // Only an exact match with the authenticated remote record can establish
   // the missing common ancestor. Never infer it from timestamps or fields.
-  if(!baseline&&entry?.preEditRecord){
+  if(entry?.preEditRecord){
    const prior=entry.preEditRecord;
-   if(!remote||remote.deleted||String(prior.id)!==String(entry.id))
-    return {action:'conflict',reason:'origen-de-edicion-no-verificado'};
-   if(json(prior)===json(remote.record))
+   if(!remote||remote.deleted||String(prior.id)!==String(entry.id)){
+    if(!baseline)return {action:'conflict',reason:'origen-de-edicion-no-verificado'};
+   }else if(json(prior)===json(remote.record)&&Number.isFinite(Date.parse(remote.version))){
+    // The first pre-edit snapshot can be fresher than an existing baseline
+    // (for example after add-only restore followed by a desktop edit).
+    // Only the exact authenticated remote match authorizes a CAS update.
     return decidePush({local,remote,baseline:{record:prior,version:remote.version}});
+   }
   }
   return decidePush({local,remote,baseline});
  }

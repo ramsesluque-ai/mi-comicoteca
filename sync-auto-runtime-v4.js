@@ -77,6 +77,12 @@
   STATE.lastError=null;STATE.lastSuccessful=new Date().toISOString();
   STATE.lastUploads=result?.sent?.uploaded||0;STATE.lastDownloads=result?.received?.downloaded||0;
   STATE.lastConflicts=(result?.sent?.conflicts?.length||0)+(result?.received?.conflicts?.length||0);
+  // Private pilot diagnostic only. No titles, tokens, images or other
+  // account data are transmitted or exposed to the general UI.
+  if(typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID===PILOT_UID){
+   STATE.pilotReasons={sent:(result?.sent?.conflicts||[]).map(x=>({id:x.id,reason:x.reason})),received:(result?.received?.conflicts||[]).map(x=>({id:x.id,reason:x.reason}))};
+   if(STATE.lastConflicts)console.info('MI COMICTECA piloto V4',STATE.pilotReasons);
+  }
   STATE.pending=result?.sent?.pending??null;
   STATE.lastError=STATE.lastConflicts?'Hay '+STATE.lastConflicts+' cambios que requieren revisión o reconexión':null;
   // A later successful upload can overtake a previously scheduled retry.

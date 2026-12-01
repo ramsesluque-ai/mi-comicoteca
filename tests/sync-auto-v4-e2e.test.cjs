@@ -480,3 +480,23 @@ test('existing cover proof with different hash blocks metadata update',async()=>
  const result=await sync.uploadQueued({database:pc,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:{upload:async()=>{throw Error('unexpected upload')},verifyExisting:async()=>({verified:true,sha256:'b'.repeat(64)})}});
  assert.equal(result.uploaded,0);assert.equal(result.pending,1);assert.equal(server.maps.get(UID).get('comics:'+original.id).metadata.record.status,'In Collection');
 });
+
+
+test('mobile header change followed by desktop reversal and Wishlist with stale base uses verified pre-edit record and CAS',async()=>{
+ const server=backend(),mobile=new MemoryDb(),pc=new MemoryDb();session(UID,'token-primary');
+ const hash='a'.repeat(64),original={id:'c_header_pilot',catalogHeader:'Asombro',title:'Asombro',status:'In Collection',coverKey:'immutable-cover',coverSha256:hash,coverSyncPending:false};
+ const transport={upload:async()=>({verified:true,sha256:hash}),download:async()=>({verified:true,sha256:hash}),verifyExisting:async()=>({verified:true,sha256:hash})};
+ const opts=database=>({database,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:transport});
+ mobile.stores.comics.set(original.id,original);mobile.stores.sync_outbox.set(original.id,{id:original.id,uid:UID,rev:'new'});
+ assert.equal((await sync.uploadQueued(opts(mobile))).uploaded,1);
+ await sync.pull(opts(pc));const stale=pc.stores.sync_baseline.get(original.id);
+ const prior={...original,catalogHeader:'Asombro Prueba'};
+ mobile.stores.comics.set(original.id,prior);mobile.stores.sync_outbox.set(original.id,{id:original.id,uid:UID,rev:'phone-edit',preEditRecord:original});
+ assert.equal((await sync.uploadQueued(opts(mobile))).uploaded,1);
+ await sync.pull(opts(pc));
+ pc.stores.sync_baseline.set(original.id,stale);
+ const changed={...prior,catalogHeader:'Asombro',status:'On Wish List'};
+ pc.stores.comics.set(original.id,changed);pc.stores.sync_outbox.set(original.id,{id:original.id,uid:UID,rev:'pc-edit',preEditRecord:prior});
+ const result=await sync.uploadQueued(opts(pc));assert.equal(result.uploaded,1);assert.equal(result.pending,0);
+ assert.equal((await sync.pull(opts(mobile))).downloaded,1);assert.deepEqual(mobile.stores.comics.get(original.id),changed);
+});

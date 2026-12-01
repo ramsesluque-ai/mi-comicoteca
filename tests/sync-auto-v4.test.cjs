@@ -121,3 +121,23 @@ test('tombstone planner requires explicit account-bound delete and matching remo
  assert.equal(engine.planDelete({entry,local:null,remote:{...remote(A),deleted:true},uid}).action,'ack-delete');
  assert.equal(engine.decideQueuedPush({entry,local:null,remote:remote(A)}).action,'conflict'); // live gate stays closed
 });
+
+
+test('a stale baseline cannot block an edit whose pre-edit snapshot exactly matches the current server version',()=>{
+ const old={...A,catalogHeader:'Asombro',status:'In Collection'};
+ const prior={...old,catalogHeader:'Asombro Prueba'};
+ const local={...prior,catalogHeader:'Asombro',status:'On Wish List'};
+ const entry={id:A.id,op:'save',preEditRecord:prior};
+ const d=engine.decideQueuedPush({entry,local,remote:remote(prior),baseline:{record:old,version:'2026-11-20T10:00:00Z'}});
+ assert.equal(d.action,'update');assert.deepEqual(d.record,local);
+ assert.equal(engine.decideQueuedPush({entry,local,remote:remote({...prior,notes:'New remote notes'}),baseline:{record:old,version:'2026-11-20T10:00:00Z'}}).action,'conflict');
+});
+test('a stale base permits only converged remote fields; divergent edits still conflict',()=>{
+ const old={...A,title:'Original',status:'In Collection',notes:''};
+ const server={...old,title:'Updated'};
+ const local={...server,status:'On Wish List'};
+ const b={record:old,version:'2026-11-20T10:00:00Z'};
+ assert.equal(engine.decidePush({local,remote:remote(server),baseline:b}).action,'update');
+ assert.equal(engine.decidePush({local:{...local,title:'Different'},remote:remote(server),baseline:b}).action,'conflict');
+ assert.equal(engine.decidePush({local,remote:remote({...server,coverKey:'new-cover'}),baseline:b}).action,'conflict');
+});
