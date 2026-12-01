@@ -116,6 +116,7 @@
   }
  }
  async function work(mode){
+  if(root.MC_CATALOG_PROTECTION_PENDING)return {paused:true,reason:'Respaldo local pendiente'};
   if(!candidate())return {paused:true,reason:'Pendiente validación E2E y despliegue en micomicteca.es'};
   if(job){
    // Never reuse a previous account's in-flight result after an auth/account switch.
@@ -209,7 +210,7 @@
   root.addEventListener('focus',onReturn);
   root.document?.addEventListener('visibilitychange',onReturn);
   const kick=()=>{
-   if(typeof db==='undefined'||!db||root.MC_CATALOG_BOOT_PENDING){setTimeout(kick,250);return}
+   if(typeof db==='undefined'||!db||root.MC_CATALOG_BOOT_PENDING||root.MC_CATALOG_PROTECTION_PENDING){setTimeout(kick,250);return}
    if(!candidate())return;
    work('both').catch(e=>console.warn('MI COMICTECA arranque cloud pendiente',e));
   };

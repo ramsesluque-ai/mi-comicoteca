@@ -29,6 +29,10 @@ function getStore(name,id){return new Promise((res,rej)=>{const r=db.transaction
 function mcOutboxEnabled(name){return name==='comics'&&!MC_IMPORT_TEST&&!!MC_ACCOUNT_ID&&DBN==='comicteca-user-'+MC_ACCOUNT_ID}
 function mcOutboxEntry(id){return {id:String(id),uid:MC_ACCOUNT_ID,rev:'r'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),createdAt:new Date().toISOString()}}
 function mcOutboxNotify(){try{window.dispatchEvent(new CustomEvent('mc-local-comic-saved'))}catch(_){}}
+// Append-only recovery journal in the existing account-private settings store.
+function mcJournalRecord(tx,{uid,rev,id,before,after,operation}){
+ tx.objectStore('settings').add({key:'mc-history:'+uid+':'+rev,id:String(id),uid,rev,operation,at:new Date().toISOString(),before:before??null,after:after??null});
+}
 function mcQueueTrackedSave(tx,store,outbox,v){
  const before=store.get(v.id),queued=outbox.get(v.id);
  let haveBefore=false,haveQueued=false;
@@ -42,6 +46,8 @@ function mcQueueTrackedSave(tx,store,outbox,v){
    if(prior){
     if(prior.op!=='delete'&&prior.op!=='remove'&&prior.preEditRecord)next.preEditRecord=prior.preEditRecord;
    }else if(before.result)next.preEditRecord=before.result;
+   next.desiredRecord=v;
+   mcJournalRecord(tx,{uid:MC_ACCOUNT_ID,rev:next.rev,id:v.id,before:before.result,after:v,operation:'save'});
    store.put(v);outbox.put(next);
   }catch(_){tx.abort()}
  };
@@ -53,7 +59,7 @@ function putStore(name,v){return new Promise((res,rej)=>{
  try{
   const track=mcOutboxEnabled(name);
   if(track&&(!v?.id||typeof v.id!=='string')){rej(Error('No se puede guardar una ficha sin ID'));return}
-  const tx=db.transaction(track?[name,'sync_outbox']:[name],'readwrite');
+  const tx=db.transaction(track?[name,'sync_outbox','settings']:[name],'readwrite');
   const store=tx.objectStore(name);
   if(!track)store.put(v);
   else mcQueueTrackedSave(tx,store,tx.objectStore('sync_outbox'),v);
@@ -80,6 +86,7 @@ function mcQueueTrackedDelete(tx,store,outbox,id){
    const preEditRecord=prior?prior.preEditRecord:before.result;
    if(deletedRecord)entry.deletedRecord=deletedRecord;
    if(preEditRecord)entry.preEditRecord=preEditRecord;
+   mcJournalRecord(tx,{uid:MC_ACCOUNT_ID,rev:entry.rev,id,before:deletedRecord,after:null,operation:'delete'});
    store.delete(id);outbox.put(entry);
   }catch(_){tx.abort()}
  };
@@ -90,7 +97,7 @@ function mcQueueTrackedDelete(tx,store,outbox,id){
 function delStore(name,id){return new Promise((res,rej)=>{
  try{
   const track=mcOutboxEnabled(name);
-  const tx=db.transaction(track?[name,'sync_outbox']:[name],'readwrite');
+  const tx=db.transaction(track?[name,'sync_outbox','settings']:[name],'readwrite');
   const store=tx.objectStore(name);
   if(!track)store.delete(id);
   else mcQueueTrackedDelete(tx,store,tx.objectStore('sync_outbox'),id);
@@ -99,7 +106,7 @@ function delStore(name,id){return new Promise((res,rej)=>{
   tx.onerror=()=>{};
  }catch(e){rej(e)}
 })}
-function clearStore(name){return new Promise((res,rej)=>{const r=db.transaction(name,'readwrite').objectStore(name).clear();r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
+function clearStore(name){if(name==='comics'&&!MC_IMPORT_TEST)return Promise.reject(Error('Protección activa: no se permite vaciar tu catálogo.'));return new Promise((res,rej)=>{const r=db.transaction(name,'readwrite').objectStore(name).clear();r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
 // Imports also enqueue changes; cloud rehydration uses its own add-only
 // transaction and therefore NEVER uploads historical cloud rows as new edits.
 async function bulkPut(name,rows){return new Promise((res,rej)=>{
@@ -111,7 +118,7 @@ async function bulkPut(name,rows){return new Promise((res,rej)=>{
   // If the same ID occurs repeatedly, keep the final intended value and the
   // first pre-edit snapshot; duplicate reads must not reset pending history.
   const items=track?[...new Map(rows.map(row=>[row.id,row])).values()]:rows;
-  const tx=db.transaction(track?[name,'sync_outbox']:[name],'readwrite');
+  const tx=db.transaction(track?[name,'sync_outbox','settings']:[name],'readwrite');
   const st=tx.objectStore(name),outbox=track?tx.objectStore('sync_outbox'):null;
   tx.oncomplete=()=>{res();if(track&&rows.length)mcOutboxNotify()};
   tx.onabort=()=>rej(tx.error||Error('Importación local revertida'));
@@ -120,6 +127,60 @@ async function bulkPut(name,rows){return new Promise((res,rej)=>{
   return;
  }catch(e){rej(e)}
 })}
+// Atomic per-release checkpoint; retain previous checkpoints and all pending edits.
+// Existing schema is unchanged. No writes to Supabase or image deletion.
+function mcProtectionCheckpoint(release){
+ if(!mcOutboxEnabled('comics'))return Promise.resolve({skipped:true});
+ return new Promise((resolve,reject)=>{
+  try{
+   const tx=db.transaction(['comics','sync_outbox','sync_baseline','settings'],'readwrite');
+   const settings=tx.objectStore('settings'),key='mc-checkpoint:'+MC_ACCOUNT_ID+':'+release;
+   const existing=settings.get(key);
+   existing.onsuccess=()=>{
+    if(existing.result)return;
+    const stores=['comics','sync_outbox','sync_baseline'],results={};
+    for(const name of stores){
+     const q=tx.objectStore(name).getAll();
+     q.onsuccess=()=>{
+      results[name]=q.result;
+      if(Object.keys(results).length!==stores.length)return;
+      try{
+       for(const name of stores){
+        const rows=results[name];
+        if(name!=='comics'&&rows.some(r=>r.uid!==MC_ACCOUNT_ID)){tx.abort();return}
+        for(let i=0;i<rows.length;i+=250)settings.add({key:key+':'+name+':'+i,uid:MC_ACCOUNT_ID,store:name,records:rows.slice(i,i+250)});
+       }
+       settings.add({key,uid:MC_ACCOUNT_ID,release,at:new Date().toISOString(),counts:Object.fromEntries(stores.map(n=>[n,results[n].length]))});
+      }catch(_){tx.abort()}
+     };
+     q.onerror=()=>tx.abort();
+    }
+   };
+   existing.onerror=()=>tx.abort();
+   tx.oncomplete=()=>resolve({verified:true});
+   tx.onabort=()=>reject(Error('No se pudo conservar el respaldo de actualización; no se ha modificado la colección.'));
+   tx.onerror=()=>{};
+  }catch(e){reject(e)}
+ });
+}
+async function mcExportProtectedHistory(){
+ if(!mcOutboxEnabled('comics')||mcAccountStorageId()!==MC_ACCOUNT_ID)throw Error('Cuenta no verificada');
+ const snapshot=await new Promise((resolve,reject)=>{
+  const tx=db.transaction(['comics','sync_outbox','sync_baseline','settings'],'readonly'),out={};
+  for(const name of ['comics','sync_outbox','sync_baseline','settings']){
+   const q=tx.objectStore(name).getAll();
+   q.onsuccess=()=>{out[name]=q.result};q.onerror=()=>reject(q.error);
+  }
+  tx.oncomplete=()=>resolve(out);tx.onabort=()=>reject(tx.error||Error('Lectura cancelada'));
+ });
+ if(mcAccountStorageId()!==MC_ACCOUNT_ID)throw Error('Cambio de cuenta');
+ const history=snapshot.settings.filter(x=>x.uid===MC_ACCOUNT_ID&&/^mc-(history|checkpoint):/.test(x.key));
+ const payload={format:'mc-protected-history-v1',uid:MC_ACCOUNT_ID,createdAt:new Date().toISOString(),comics:snapshot.comics,pending:snapshot.sync_outbox.filter(x=>x.uid===MC_ACCOUNT_ID),baselines:snapshot.sync_baseline.filter(x=>x.uid===MC_ACCOUNT_ID),history};
+ const content=JSON.stringify(payload),bytes=new TextEncoder().encode(content);
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ if(mcAccountStorageId()!==MC_ACCOUNT_ID)throw Error('Cambio de cuenta');
+ download('MI_COMICOTECA_HISTORIAL_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify({sha256:hash,payload}),'application/json');
+}
 function uuid(prefix='c'){return prefix+'_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,9)}
 function cleanComic(r={}){const a=r.authors&&typeof r.authors==='object'&&!Array.isArray(r.authors)?r.authors:{};return {...r,id:r.id||r.external_id||uuid(),publisher:r.publisher||'',series:r.series||r.catalogHeader||r.catalog_header||'',catalogHeader:r.catalogHeader||r.catalog_header||r.series||'',volume:r.volume||'',stage:r.stage||'',startYear:r.startYear||r.start_year||'',issue:r.issue??r.issue_number??r.issueNr??'',issueNr:r.issueNr??r.issue_number??r.issue??'',format:r.format||'',status:r.status??'',tags:Array.isArray(r.tags)?r.tags.join('; '):(r.tags||''),group:r.group||r.group_character||'',universe:r.universe||'',character:r.character||'',arc:r.arc||r.story_arc||'',subtitle:r.subtitle||'',title:r.title||'',purchaseDate:r.purchaseDate||r.purchase_date||'',paid:r.paid??r.price_paid??'',estimated:r.estimated??r.estimated_value??'',condition:r.condition||'',location:r.location||'',read:r.read??(r.is_read===true?'Sí':r.is_read===false?'No':''),priority:r.priority||'',seller:r.seller||'',notes:r.notes||'',review:r.review||r.review_status||'',coverUrl:r.coverUrl||r.cover_url||'',isbn:r.isbn||'',legalDeposit:r.legalDeposit||r.legal_deposit||'',publicationDate:r.publicationDate||r.publication_date||'',pages:r.pages||'',color:r.color||'',edition:r.edition||'',authors:{...a,cover_artist:a.cover_artist||a.portadista||'',writer:a.writer||a.guionista||'',inker:a.inker||a.entintador||'',artist:a.artist||a.dibujante||a.dibujantes||'',colorist:a.colorist||a.colorista||'',translator:a.translator||a.traductor||''}}}
 function issueNumberLabel(r){const raw=String(r?.issueNr??r?.issue??'').trim();if(!raw||/^(?:\[?n{1,3}\]?|\[?s\/?n\]?|\[?sin\s*n[uú]mero\]?|[-—?])$/i.test(raw))return 'N.º sin identificar';return '#'+raw}

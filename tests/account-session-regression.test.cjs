@@ -164,11 +164,11 @@ test('single and bulk saves share the original edit snapshot without replacing p
  const source=fs.readFileSync(path.join(root,'app1.js'),'utf8');
  const begin=source.indexOf('function mcQueueTrackedSave('),end=source.indexOf('function putStore(',begin);
  const uid='test-user',writes=[];let aborted=false;
- const ctx={MC_ACCOUNT_ID:uid,mcOutboxEntry:id=>({id,uid,rev:'next'})};
+ const journal=[];const ctx={MC_ACCOUNT_ID:uid,mcOutboxEntry:id=>({id,uid,rev:'next'}),mcJournalRecord:(_,x)=>journal.push(x)};
  require('node:vm').runInNewContext(source.slice(begin,end),ctx);
  const original={id:'c1',title:'Original'},later={id:'c1',title:'Later'};
  function run(before,prior){const a={result:before},b={result:prior};ctx.mcQueueTrackedSave({abort(){aborted=true}},{get:()=>a,put:v=>writes.push(v)},{get:()=>b,put:v=>writes.push(v)},later);a.onsuccess();b.onsuccess()}
- run(original,null);assert.equal(writes[1].preEditRecord.title,'Original');
+ run(original,null);assert.equal(writes[1].preEditRecord.title,'Original');assert.equal(writes[1].desiredRecord.title,'Later');assert.equal(journal[0].before.title,'Original');assert.equal(journal[0].after.title,'Later');
  writes.length=0;run({id:'c1',title:'Intermediate'},{uid,preEditRecord:original});assert.equal(writes[1].preEditRecord.title,'Original');
  writes.length=0;run(original,{uid:'other'});assert.equal(aborted,true);assert.equal(writes.length,0);
  const bulk=source.slice(source.indexOf('async function bulkPut('),source.indexOf('function uuid('));assert.match(bulk,/mcQueueTrackedSave\(tx,st,outbox,row\)/);assert.ok(bulk.indexOf('rows.some')<bulk.indexOf('db.transaction'));
@@ -177,7 +177,7 @@ test('single and bulk saves share the original edit snapshot without replacing p
 test('tracked local deletion preserves recoverable metadata and original ancestor atomically',()=>{
  const source=fs.readFileSync(path.join(root,'app1.js'),'utf8'),begin=source.indexOf('function mcQueueTrackedDelete('),end=source.indexOf('function delStore(',begin);
  const uid='test-user',writes=[];let aborted=false;
- const ctx={MC_ACCOUNT_ID:uid,mcOutboxEntry:id=>({id,uid,rev:'next'})};require('node:vm').runInNewContext(source.slice(begin,end),ctx);
+ const ctx={MC_ACCOUNT_ID:uid,mcOutboxEntry:id=>({id,uid,rev:'next'}),mcJournalRecord:()=>{}};require('node:vm').runInNewContext(source.slice(begin,end),ctx);
  const original={id:'c1',title:'Original'},edited={id:'c1',title:'Edited',coverKey:'keep'};
  function run(before,prior){const a={result:before},b={result:prior};ctx.mcQueueTrackedDelete({abort(){aborted=true}},{get:()=>a,delete:id=>writes.push(id)},{get:()=>b,put:v=>writes.push(v)},'c1');a.onsuccess();b.onsuccess()}
  run(edited,{uid,preEditRecord:original});assert.equal(writes[0],'c1');assert.equal(writes[1].deletedRecord.coverKey,'keep');assert.equal(writes[1].preEditRecord.title,'Original');

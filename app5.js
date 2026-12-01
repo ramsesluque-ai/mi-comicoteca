@@ -125,15 +125,15 @@ async function backupView(){
   <div class="mc-data-more-body">
    <div><h3>Importar fichas al Maestro</h3><p class="muted">Incorpora fichas de referencia desde un archivo.</p><label class="btn">Seleccionar archivo<input class="hidden" type="file" accept=".json,.csv,.xlsx" onchange="importFile(this.files[0],'master');this.value='' "></label></div>
    <div><h3>Administrar datos locales</h3><p class="muted">${m.length.toLocaleString('es-ES')} fichas de referencia · ${p.length} compras.</p>
-    ${MC_IMPORT_TEST?`<button class="btn" onclick="mcResetImportTest()">Vaciar colección actual</button>`:`<button class="btn danger" onclick="resetAll()">Eliminar datos de este dispositivo</button>`}
+    ${MC_IMPORT_TEST?`<button class="btn" onclick="mcResetImportTest()">Vaciar colección actual</button>`:`<button class="btn" onclick="mcExportProtectedHistory().catch(e=>toast(e.message))">Descargar respaldo e historial</button>`}
    </div>
   </div>
  </details>`;
 }
 
 async function exportBackup(){const data={app:'MI COMICOTECA',version:3,exportedAt:new Date().toISOString(),comics:await allStore('comics'),purchases:await allStore('purchases'),master:await allStore('master')};download('MI_COMICOTECA_BACKUP_'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(data),'application/json')}
-async function exportCSV(){const rows=await allStore('comics'),cols=['publisher','catalogHeader','volume','stage','startYear','series','issueNr','format','status','tags','group','arc','subtitle','title','isbn','legalDeposit','publicationDate','pages','color','edition','coverUrl','purchaseDate','paid','estimated','condition','location','read','priority','seller','review','notes'],q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';download('MI_COMICOTECA_CATALOGO.csv','\ufeff'+cols.join(';')+'\n'+rows.map(r=>cols.map(c=>q(r[c])).join(';')).join('\n'),'text/csv;charset=utf-8')}
-async function resetAll(){if(!confirm('¿Borrar colección, maestro y compras guardados en ESTE dispositivo? Exporta antes una copia si la necesitas.'))return;for(const s of ['comics','master','purchases'])await clearStore(s);toast('Datos locales borrados');await render()}
+async function exportCSV(){const rows=await allStore('comics'),cols=['publisher','catalogHeader','volume','stage','startYear','series','issueNr','format','status','tags','group','character','universe','arc','subtitle','title','isbn','legalDeposit','publicationDate','pages','color','edition','coverUrl','purchaseDate','paid','estimated','condition','location','read','priority','seller','review','notes'],q=v=>'"'+String(v??'').replace(/"/g,'""')+'"';download('MI_COMICOTECA_CATALOGO.csv','\ufeff'+cols.join(';')+'\n'+rows.map(r=>cols.map(c=>q(r[c])).join(';')).join('\n'),'text/csv;charset=utf-8')}
+async function resetAll(){if(!MC_IMPORT_TEST){toast('Protección activa: no se puede vaciar la colección personal.');return}return mcResetImportTest()}
 // Contacto público de MI COMICTECA. Solo enlaces de correo; no se almacenan mensajes en el navegador.
 function contactoView(){
  const email='contacto@micomicteca.es',subject=encodeURIComponent('Consulta — MI COMICTECA');
@@ -189,7 +189,8 @@ function mcRefreshOnReturn(){
 window.addEventListener('focus',mcRefreshOnReturn);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)mcRefreshOnReturn()});
 (async()=>{
- try{await openDB()}catch(e){startupFailure('storage',e);return}
+ window.MC_CATALOG_PROTECTION_PENDING=true;
+ try{await openDB();await mcProtectionCheckpoint(document.querySelector('meta[name="mi-comicteca-release"]')?.content||'20261201-protect-history1');window.MC_CATALOG_PROTECTION_PENDING=false}catch(e){startupFailure('storage',e);return}
  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(e=>console.warn('[COMICTECA service worker]',e));
  try{
   // Wait for all production modules to load before choosing between a genuinely
