@@ -117,20 +117,26 @@
  // Reconcile independent changes against a known common ancestor.
  // Restrict automatic rebasing to edits that do not alter any cover field
  // or record identity. Divergent edits to the same field stay pending.
- function rebaseIndependent({local,remote,baseline}){
+ function rebaseIndependent({local,remote,baseline,preEditRecord}){
   if(!local||!remote?.record||remote.deleted||local.deleted||!baseline?.record||
      !Number.isFinite(Date.parse(baseline.version))||!Number.isFinite(Date.parse(remote.version)))return null;
-  const base=baseline.record,cloud=remote.record;
-  if(base.id!==local.id||cloud.id!==local.id)return null;
-  const fields=new Set([...Object.keys(base),...Object.keys(local),...Object.keys(cloud)]);
+  const base=baseline.record,cloud=remote.record,prior=preEditRecord||base;
+  if(base.id!==local.id||cloud.id!==local.id||prior.id!==local.id||prior.deleted)return null;
+  const fields=new Set([...Object.keys(base),...Object.keys(prior),...Object.keys(local),...Object.keys(cloud)]);
   const value=(row,key)=>Object.hasOwn(row,key)?json(row[key]):undefined;
   const result={...cloud};
   for(const key of fields){
-   const b=value(base,key),l=value(local,key),c=value(cloud,key);
+   const b=value(base,key),p=value(prior,key),l=value(local,key),c=value(cloud,key);
    if(l===c)continue;
    if(/^cover/i.test(key))return null;
-   if(l===b)continue; // keep the remote-only change
-   if(c!==b)return null; // actual simultaneous edit of the same field
+   // An explicit edit back to the old baseline value is still an edit.
+   // Preserve the first pre-edit snapshot; never mistake that reversal
+   // for an unchanged field when a device has a stale baseline.
+   if(l===p){
+    if(p!==b&&p!==c)return null; // unverified older local difference
+    continue; // remote-only change against the acknowledged base
+   }
+   if(c!==p)return null; // actual divergent change or unknown ancestor
    if(Object.hasOwn(local,key))result[key]=local[key];else delete result[key];
   }
   return result;
@@ -156,7 +162,7 @@
   }
   const decision=decidePush({local,remote,baseline});
   if(decision.action==='conflict'&&decision.reason==='cambio-concurrente-en-la-nube'){
-   const merged=rebaseIndependent({local,remote,baseline});
+   const merged=rebaseIndependent({local,remote,baseline,preEditRecord:entry?.preEditRecord});
    if(merged&&json(merged)!==json(local))return {action:'rebase',record:merged,version:remote.version};
   }
   return decision;

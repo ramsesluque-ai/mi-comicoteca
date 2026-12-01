@@ -130,7 +130,10 @@ test('a stale baseline cannot block an edit whose pre-edit snapshot exactly matc
  const entry={id:A.id,op:'save',preEditRecord:prior};
  const d=engine.decideQueuedPush({entry,local,remote:remote(prior),baseline:{record:old,version:'2026-11-20T10:00:00Z'}});
  assert.equal(d.action,'update');assert.deepEqual(d.record,local);
- assert.equal(engine.decideQueuedPush({entry,local,remote:remote({...prior,notes:'New remote notes'}),baseline:{record:old,version:'2026-11-20T10:00:00Z'}}).action,'conflict');
+ const rebased=engine.decideQueuedPush({entry,local,remote:remote({...prior,notes:'New remote notes'}),baseline:{record:old,version:'2026-11-20T10:00:00Z'}});
+ assert.equal(rebased.action,'rebase');
+ assert.deepEqual(rebased.record,{...local,notes:'New remote notes'});
+ assert.equal(engine.decideQueuedPush({entry,local,remote:remote({...prior,catalogHeader:'Different remote header'}),baseline:{record:old,version:'2026-11-20T10:00:00Z'}}).action,'conflict');
 });
 test('a stale base permits only converged remote fields; divergent edits still conflict',()=>{
  const old={...A,title:'Original',status:'In Collection',notes:''};
