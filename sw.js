@@ -1,5 +1,5 @@
 // COMICTECA: offline cache isolated by asset type; never serve HTML as JavaScript/CSS.
-const CACHE='comicteca-v146-selected-cover-fair-queue';
+const CACHE='comicteca-v147-version-exact';
 const COVER_CACHES=['mi-comicoteca-cover-vault-v1'];
 const ASSETS=['./','./index.html','./styles.css','./visual.css','./classic.css','./rich-theme.css','./ficha-search.css','./branding.css','./master-update.css','./novedades.css','./contacto.css','./mobile-navigation.css','./mobile-navigation.js','./novedades.js','./novedades-editoriales.json','./mi-comicteca-logo.svg','./icon.svg','./sync.css','./filter-ui.css','./theme-toggle.css','./theme-toggle.js','./brand-logo.svg','./comicteca-logo-real.webp','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./app7.js','./app8.js','./app9.js','./app10.js','./app11.js','./app12.js','./app14.js','./app15.js','./app24.js','./app26.js','./app27.js','./app28.js','./app29.js','./app30.js','./app31.js','./app32.js','./app33.js','./app34.js','./app35.js','./app36.js','./app37.js','./app38.js','./app39.js','./app40.js','./app41.js','./app42.js','./app43.js','./app44.js','./app45.js','./app46.js','./app47.js','./app48.js','./app49.js','./filter-ui.js','./search-engine.js','./master-static.js','./sync-auto-v4.js','./sync-auto-covers-v4.js','./sync-auto-runtime-v4.js','./vault.js','./migration.js','./sync.js','./setup.js','./master-data/index.json','./master-data/cover-overrides.json','./dashboard-pbi.css','./dashboard-pbi.js','./navigation-fix.js','./cloud-migration.js','./cloud-collection-sync.js','./commercial-billing.js','./catalog-cloud-rehydrate.js','./master-series-ui.js','./bridge-client.js','./publisher-search.js','./catalog-bulk.js','./manifest.webmanifest','./icon.svg'];
 const NAV_FALLBACK='./index.html';
@@ -17,7 +17,7 @@ self.addEventListener('install',event=>{
     if(!shell.ok)throw new Error('Application shell unavailable: '+shell.status);
     const shellHtml=await shell.text();
     const versions={};
-    for(const path of ['./dashboard-pbi.js','./dashboard-pbi.css']){
+    for(const path of ["./dashboard-pbi.js","./dashboard-pbi.css","./app1.js","./app5.js","./app8.js","./vault.js","./catalog-cloud-rehydrate.js","./sync-auto-v4.js","./sync-auto-covers-v4.js","./sync-auto-runtime-v4.js"]){
       const name=path.slice(2);
       const match=shellHtml.match(new RegExp('(?:src|href)=["\\\']('+name.replace('.', '\\.')+'\\?v=[^"\\\']+)["\\\']'));
       if(!match)throw new Error('Missing versioned dashboard reference: '+name);
@@ -36,7 +36,7 @@ self.addEventListener('install',event=>{
         const expected=path.endsWith('.js')?['javascript','ecmascript']:path.endsWith('.css')?['text/css']:path.endsWith('.webp')?['image/webp']:path.endsWith('.svg')?['image/svg+xml']:path.endsWith('.json')?['application/json','text/json']:['text/html'];
         if(!expected.some(mime=>type.includes(mime)))throw new Error('Critical asset has wrong MIME: '+path+' ('+type+')');
       }
-      await cache.put(path,response);
+      await cache.put(versions[path]||path,response);
     }));
     const missing=results.filter((result,index)=>result.status==='rejected' && critical.has(ASSETS[index]));
     if(missing.length){
@@ -89,11 +89,11 @@ self.addEventListener('fetch',event=>{
       }
       return response;
     }catch(error){
-      // Versioned assets are precached without ?v=; match the same path offline.
+      // Versioned critical assets are precached under their exact URL; never return stale JS.
       // Read only the active application cache: caches.match() across all caches
       // can return a stale BI script from an older service worker cache.
       const activeCache=await caches.open(CACHE);
-      const cached=isStatic?await activeCache.match(request,{ignoreSearch:true}):null;
+      const cached=isStatic?await activeCache.match(request):null;
       if(cached)return cached;
       if(request.mode==='navigate'){
         const shell=await activeCache.match(NAV_FALLBACK);
