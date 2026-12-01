@@ -62,7 +62,7 @@
     if(typeof x.updated_at==='string'&&Number.isFinite(Date.parse(x.updated_at)))versions.set(id,x.updated_at);
    }
    progress?.(rows.length);
-   if(batch.length<PAGE){complete=true;break;}
+   if(batch.length===0){complete=true;break;}
   }
   assert(complete,'La lectura de Supabase ha quedado incompleta; restauración cancelada.');
   return {rows,versions,tombstones,scanned:seen.size};
@@ -276,8 +276,9 @@
     return {state:'new',count:0};
    }
    const snapshot=await verifiedSnapshot(result.rows,hasher);
+   const verified=await verify();
    const current=getAccountSession(uid);
-   assert(current.user.id===uid&&dbName==='comicteca-user-'+uid,'La sesión cambió durante la restauración: operación bloqueada.');
+   assert(verified?.id===uid&&current.user.id===uid&&dbName==='comicteca-user-'+uid,'La sesión cambió durante la restauración: operación bloqueada.');
    // This is local rehydration, not cloud synchronization; metadata for private
    // covers is preserved verbatim, but CoverVault binaries are NOT transferred.
    await restoreAtomically(database,result.rows,uid,result.versions);

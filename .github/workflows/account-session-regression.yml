@@ -41,4 +41,4 @@ jobs:
           node --check sync-v2-emergency-recovery.js
           node --check master-cover-contributions.js
       - name: Run local account-session regression tests
-        run: node --test tests/account-session-regression.test.cjs tests/catalog-cloud-rehydrate.test.cjs tests/master-cover-modal-layout.test.cjs
+        run: node --test tests/account-session-regression.test.cjs tests/catalog-cloud-rehydrate.test.cjs tests/master-cover-modal-layout.test.cjs tests/master-cover-pagination.test.cjs tests/master-cover-novaro-identity.test.cjs
