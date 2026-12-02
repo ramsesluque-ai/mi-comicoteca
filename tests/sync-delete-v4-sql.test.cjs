@@ -16,7 +16,7 @@ test('deployed tombstone is authenticated, invoker-scoped and owner-bound',()=>{
 test('tombstone requires CAS and never hard-deletes records or covers',()=>{
  assert.match(sql,/updated_at=p_expected_updated_at/i);
  assert.match(sql,/coalesce\(metadata->>'deleted','false'\)<>'true'/i);
- assert.match(sql,/jsonb_set\(jsonb_set/i);
+ assert.match(sql,/jsonb_set\(\s*jsonb_set/i);
  assert.match(sql,/updated_at=greatest\(clock_timestamp\(\),updated_at \+ interval '1 microsecond'\)/i);
  assert.doesNotMatch(sql,/\bdelete\s+from\b/i);
  assert.doesNotMatch(sql,/\btruncate\b/i);
