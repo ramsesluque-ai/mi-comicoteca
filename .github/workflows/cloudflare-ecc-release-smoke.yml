@@ -55,7 +55,7 @@ jobs:
             # Verify the exact versioned URLs referenced by the browser entry point.
             for file in master-static.js master-series-ui.js sync-v2-manual-plan.js manual-sync-v2-button.js sync-v2-cover-inventory.js; do
               escaped="${file//./\\.}"
-              asset="$(grep -oE "\${file//./\\.}\\?v=[^\" ]+" index.html | head -n1)"
+              asset="$(grep -o "${file}?v=[^\" ]*" index.html | head -n1)"
               if [[ -z "${asset}" ]] || ! curl -fsSL --max-time 25 -H 'Cache-Control: no-cache' "https://micomicteca.es/${asset}&commit=${GITHUB_SHA}" -o "/tmp/mc-browser-${file}" || ! cmp -s "${file}" "/tmp/mc-browser-${file}"; then
                 echo "STALE browser URL for ${file}: ${asset}"
                 ok=0
