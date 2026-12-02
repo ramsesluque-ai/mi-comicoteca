@@ -157,6 +157,8 @@ function fake(){
  // POST 503 followed by an unavailable verification GET is ambiguous: never retry blindly.
  let ambiguousGets=0,ambiguousPosts=0;
  const unavailableVerification=async(url,opts)=>{
+   if(new URL(url).pathname==='/auth/v1/user')
+     return {ok:true,status:200,json:async()=>({id:uid})};
    if(opts.method==='GET'){
      ambiguousGets++;
      if(ambiguousGets===1)return {ok:false,status:404};

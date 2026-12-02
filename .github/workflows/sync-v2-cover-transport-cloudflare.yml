@@ -1,4 +1,4 @@
-name: Sync V2 private cover transport exact Cloudflare asset
+name: Sync V2 private cover transport staged contract
 on:
   push:
     branches: [commercial-published]
@@ -7,6 +7,7 @@ on:
       - 'tests/sync-v2-cover-transport.test.cjs'
       - 'tests/sync-v2-cover-revocation-before-post.test.cjs'
       - 'sync-v2-cover-transport-isolated.test.cjs'
+      - 'index.html'
       - '.github/workflows/sync-v2-cover-transport-cloudflare.yml'
   workflow_dispatch:
 permissions:
@@ -20,26 +21,18 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate isolated transport and security tests
+      - name: Validate staged transport and security contracts
         run: |
+          set -euo pipefail
           node --check sync-v2-cover-transport.js
           node tests/sync-v2-cover-transport.test.cjs
           node tests/sync-v2-cover-revocation-before-post.test.cjs
           node sync-v2-cover-transport-isolated.test.cjs
-      - name: Verify exact public static asset on Cloudflare Workers
-        env:
-          BASE_URL: https://mi-comicoteca.ramsesluque.workers.dev
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 10); do
-            echo "Cloudflare exact transport attempt ${attempt}/10"
-            if curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' "${BASE_URL}/sync-v2-cover-transport.js?commit=${GITHUB_SHA}" -o /tmp/sync-v2-cover-transport.js && \
-               cmp -s sync-v2-cover-transport.js /tmp/sync-v2-cover-transport.js; then
-              echo "CLOUDFLARE_SYNC_V2_PRIVATE_TRANSPORT_EXACT_ASSET_VERIFIED ${GITHUB_SHA}"
-              exit 0
-            fi
-            sleep 15
-          done
-          echo "Cloudflare transport bytes not verified" >&2
-          exit 1
+          node - <<'NODE'
+          const fs=require('node:fs');
+          const html=fs.readFileSync('index.html','utf8');
+          if(/sync-v2-cover-transport\.js(?:\?|["'])/.test(html)) {
+            throw Error('Staged V2 transport must not be loaded by the production browser entry point');
+          }
+          console.log('PASS: V2 transport remains staged; production uses the V4 cover runtime');
+          NODE
