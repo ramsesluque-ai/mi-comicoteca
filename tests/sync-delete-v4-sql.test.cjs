@@ -45,7 +45,7 @@ const hardDeleteMigration=fs.readFileSync('supabase/migrations/20261202110730_mc
 
 test('authenticated clients cannot bypass CAS tombstones with a hard DELETE',()=>{
  assert.equal(hardDeleteSql,hardDeleteMigration,'Hard-delete guard SQL copy must match the migration');
- assert.match(hardDeleteSql,/drop policy if exists user_comics_delete_own on public\\.user_comics/i);
- assert.match(hardDeleteSql,/revoke delete on table public\\.user_comics from public, anon, authenticated/i);
- assert.doesNotMatch(hardDeleteSql,/grant\\s+delete/i);
+ assert.ok(hardDeleteSql.includes('drop policy if exists user_comics_delete_own on public.user_comics;'))
+ assert.ok(hardDeleteSql.includes('revoke delete on table public.user_comics from public, anon, authenticated;'))
+ assert.equal(hardDeleteSql.toLowerCase().includes('grant delete'),false);
 });
