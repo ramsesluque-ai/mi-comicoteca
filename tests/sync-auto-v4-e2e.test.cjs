@@ -66,6 +66,14 @@ function backend(){
   const uid=creds[String(opt.headers?.Authorization||'').replace(/^Bearer /,'')];
   if(url.includes('/auth/v1/user'))return uid?reply({id:uid}):reply({},401);
   if(!uid)return reply({},401);
+  if(url.includes('/rpc/mc_sync_delete_v4')){
+   if(failWrites)return reply({error:'offline'},503);
+   const req=JSON.parse(opt.body),map=maps.get(uid),before=map.get(req.p_local_id);
+   if(!before||before.metadata.deleted||before.updated_at!==req.p_expected_updated_at)return reply({state:'conflict'});
+   const at=new Date(Date.UTC(2026,10,20,10,0,++clock)).toISOString();
+   map.set(req.p_local_id,{...before,metadata:{...before.metadata,deleted:true},updated_at:at});
+   return reply({state:'deleted',local_id:req.p_local_id,updated_at:at});
+  }
   if(url.includes('/rpc/mc_sync_comic_v3')){
    if(failWrites)return reply({error:'offline'},503);
    const req=JSON.parse(opt.body),map=maps.get(uid),before=map.get(req.p_local_id);
@@ -526,4 +534,32 @@ test('cloud reconciliation journals previous metadata and rejects stale queued p
  const journal=[...device.stores.settings.values()];
  assert.equal(journal.length,1);assert.deepEqual(journal[0].before,original);assert.deepEqual(journal[0].after,remote);
  assert.equal(sync.decideQueuedPush({entry:{id,desiredRecord:original},local:remote,remote:{record:remote,version:'2026-12-01T10:00:00Z'}}).reason,'edicion-pendiente-no-coincide-con-copia-local');
+});
+
+test('opt-in tombstone sync retains server record and local recovery history across devices',async()=>{
+ const server=backend(),mobile=new MemoryDb(),pc=new MemoryDb();session(UID,'token-primary');
+ const comic={id:'c_delete_safe',character:'Batman',status:'On Wish List',universe:'DC'};
+ const opts=database=>({database,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,enableTombstones:true});
+ mobile.stores.comics.set(comic.id,comic);mobile.stores.sync_outbox.set(comic.id,{id:comic.id,uid:UID,rev:'new'});
+ assert.equal((await sync.uploadQueued(opts(mobile))).uploaded,1);
+ await sync.pull(opts(pc));mobile.stores.comics.delete(comic.id);
+ mobile.stores.sync_outbox.set(comic.id,{id:comic.id,uid:UID,rev:'delete',op:'delete',deletedRecord:comic,preEditRecord:comic});
+ server.setOffline(true);assert.equal((await sync.uploadQueued(opts(mobile))).pending,1);
+ server.setOffline(false);assert.equal((await sync.uploadQueued(opts(mobile))).uploaded,1);
+ assert.equal(mobile.stores.sync_outbox.size,0);assert.equal(mobile.stores.sync_baseline.get(comic.id).deleted,true);
+ assert.equal((await sync.pull(opts(pc))).downloaded,1);
+ assert.equal(pc.stores.comics.has(comic.id),false);
+ assert.equal(pc.stores.sync_baseline.get(comic.id).deleted,true);
+ assert.ok([...pc.stores.settings.values()].some(x=>x.operation==='download-delete'&&x.before.character==='Batman'));
+ assert.deepEqual(server.maps.get(UID).get('comics:'+comic.id).metadata.record,comic);
+ assert.equal(server.maps.get(OTHER).size,0);
+ assert.equal(sync.decidePull({local:null,remote:{record:comic,version:'2026-11-20T10:00:00Z'},baseline:pc.stores.sync_baseline.get(comic.id)}).action,'conflict');
+});
+test('remote tombstone never removes a concurrent local edit or unverified legacy row',()=>{
+ const comic={id:'c_concurrent_delete',title:'original'},remote={record:comic,deleted:true,version:'2026-12-02T07:00:00Z'};
+ const baseline={uid:UID,record:comic,version:'2026-12-01T22:00:00Z'};
+ assert.equal(sync.planRemoteDelete({local:{...comic,title:'edited'},remote,baseline,uid:UID}).action,'conflict');
+ assert.equal(sync.planRemoteDelete({local:comic,remote,baseline:null,uid:UID}).action,'conflict');
+ assert.equal(sync.planRemoteDelete({local:comic,remote,baseline,pending:true,uid:UID}).action,'defer');
+ assert.equal(sync.planRemoteDelete({local:comic,remote,baseline,uid:OTHER}).action,'conflict');
 });

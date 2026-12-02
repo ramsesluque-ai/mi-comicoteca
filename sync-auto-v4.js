@@ -63,6 +63,7 @@
   return {record:row.metadata.record,version:row.updated_at,deleted:row.metadata.deleted===true};
  }
  function decidePull({local,remote,baseline,pending}){
+  if(baseline?.deleted===true)return {action:'conflict',reason:'baja-confirmada-no-se-puede-resucitar'};
   if(!remote||remote.deleted)return {action:'conflict',reason:'eliminacion-o-ficha-remota-no-disponible'};
   if(pending)return {action:'defer',reason:'cambios-locales-pendientes'};
   if(baseline?.version&&(!Number.isFinite(Date.parse(remote.version))||Date.parse(remote.version)<Date.parse(baseline.version)||
@@ -76,6 +77,7 @@
   return {action:'conflict',reason:'cambios-sin-confirmar-o-simultaneos'};
  }
  function decidePush({local,remote,baseline}){
+  if(baseline?.deleted===true)return {action:'conflict',reason:'baja-confirmada-no-se-puede-resucitar'};
   if(!local)return {action:'conflict',reason:'ficha-local-desaparecida'};
   if(local.deleted===true)return {action:'conflict',reason:'baja-sin-tombstone-validada'};
   if(remote?.deleted)return {action:'conflict',reason:'ficha-eliminada-en-nube'};
@@ -178,6 +180,61 @@
   const rev='sync-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
   tx.objectStore('settings').add({key:'mc-history:'+uid+':'+rev,id,uid,rev,operation,at:new Date().toISOString(),before:before??null,after:after??null});
  }
+ // A server-confirmed tombstone is only applied to an unchanged, acknowledged
+ // local record. Unknown origins and concurrent local edits remain intact.
+ function planRemoteDelete({local,remote,baseline,pending,uid}){
+  if(!remote?.deleted||!Number.isFinite(Date.parse(remote.version)))return {action:'conflict',reason:'baja-remota-no-verificada'};
+  if(pending)return {action:'defer'};
+  if(baseline?.version&&(!Number.isFinite(Date.parse(baseline.version))||Date.parse(remote.version)<Date.parse(baseline.version)))
+   return {action:'conflict',reason:'version-remota-retrocedida-o-inconsistente'};
+  if(!local)return {action:'ack-delete',record:remote.record,version:remote.version};
+  if(baseline?.uid!==uid||baseline.deleted||json(local)!==json(baseline.record))
+   return {action:'conflict',reason:'baja-remota-con-cambio-local-o-sin-base'};
+  return {action:'delete',record:remote.record,version:remote.version};
+ }
+ async function sendTombstone({uid,session,cfg,fetcher,plan}){
+  assert(session?.user?.id===uid&&plan.action==='tombstone','Baja no autorizada');
+  const localId='comics:'+plan.id;
+  const response=await fetcher(cfg.url.replace(/\/+$/,'')+'/rest/v1/rpc/mc_sync_delete_v4',{
+   method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},
+   cache:'no-store',body:JSON.stringify({p_local_id:localId,p_expected_updated_at:plan.expectedVersion})
+  });
+  assert(response.ok,'Baja cloud HTTP '+response.status);
+  const result=await response.json();
+  assert(result?.state==='deleted'&&result.local_id===localId&&typeof result.updated_at==='string'&&
+   Number.isFinite(Date.parse(result.updated_at))&&Date.parse(result.updated_at)>=Date.parse(plan.expectedVersion)&&result.updated_at!==plan.expectedVersion,
+   'Baja central no confirmada: '+String(result?.state||'unknown'));
+  // Read back under the same authenticated UID; an RPC reply alone is not proof.
+  const verified=await lookup({uid,session,cfg,id:plan.id,fetcher});
+  assert(verified?.deleted===true&&verified.version===result.updated_at,'No se ha verificado la baja central');
+  return verified;
+ }
+ function ackDelete(database,{uid,id,expectedRev,record,version}){
+  return new Promise((resolve,reject)=>{
+   try{
+    const tx=database.transaction(['comics','sync_outbox','sync_baseline','settings'],'readwrite');
+    const comics=tx.objectStore('comics'),outbox=tx.objectStore('sync_outbox'),base=tx.objectStore('sync_baseline');
+    const a=comics.get(id),b=outbox.get(id);
+    let ra=false,rb=false,cleared=false;
+    const finish=()=>{
+     if(!ra||!rb)return;
+     try{
+      const queued=b.result;
+      if(queued&&queued.uid!==uid){tx.abort();return}
+      // Preserve a newer local edit or re-addition; never erase it on late ACK.
+      base.put({id,uid,record,version,deleted:true,at:new Date().toISOString()});
+      if(!a.result&&queued?.rev===expectedRev&&['delete','remove'].includes(queued.op)){
+       history(tx,{uid,id,before:queued.deletedRecord||record,after:null,operation:'delete-confirmed'});
+       outbox.delete(id);cleared=true;
+      }
+     }catch(_){tx.abort()}
+    };
+    a.onsuccess=()=>{ra=true;finish()};b.onsuccess=()=>{rb=true;finish()};
+    a.onerror=b.onerror=()=>tx.abort();
+    tx.oncomplete=()=>resolve(cleared);tx.onabort=()=>reject(Error('Baja pendiente conservada: confirmación local revertida'));tx.onerror=()=>{};
+   }catch(e){reject(e)}
+  });
+ }
  function commitLocal(database,{updates,uid,skipped=[]}){
   if(!updates.length)return Promise.resolve(0);
   return new Promise((resolve,reject)=>{
@@ -202,7 +259,11 @@
         history(tx,{uid,id:u.id,before:row,after:u.record,operation:'download'});
         comics.put(u.record);performed++
        }
-       baseline.put({id:u.id,uid,record:u.record,version:u.version,at:new Date().toISOString()});
+       if(u.type==='delete'){
+        history(tx,{uid,id:u.id,before:row,after:null,operation:'download-delete'});
+        comics.delete(u.id);performed++;
+       }
+       baseline.put({id:u.id,uid,record:u.record,version:u.version,...(['delete','ack-delete'].includes(u.type)?{deleted:true}:{}),at:new Date().toISOString()});
       }catch(_){abort()}
      };
      original.onsuccess=()=>{row=original.result;haveComic=true;attempt()};
@@ -299,7 +360,7 @@
   if(!state||state.uid!==uid){state={uid,seq:0,failures:new Map()};attemptsByDb.set(database,state)}
   return state;
  }
- async function uploadQueued({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{},limit=MAX_UPLOADS,requireVerifiedIntent=false}){
+ async function uploadQueued({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{},limit=MAX_UPLOADS,requireVerifiedIntent=false,enableTombstones=false}){
   validateIdentity({database,dbName,uid});
   const session=await freshSession(uid);
   await engine().verifySession({session,cfg,fetcher});
@@ -319,6 +380,17 @@
    const baseline=storedBaseline?.uid===uid?storedBaseline:null;
    try{
     const remote=await lookup({uid,session,cfg,id:entry.id,fetcher});
+    if(enableTombstones&&['delete','remove'].includes(entry.op)){
+     const plan=planDelete({entry,local,remote,baseline,uid});
+     if(plan.action==='conflict'){stats.conflicts.push({id:entry.id,reason:plan.reason});continue}
+     const latest=await txOne(database,'sync_outbox',entry.id),live=await txOne(database,'comics',entry.id);
+     if(live||latest?.rev!==entry.rev||latest?.uid!==uid){stats.conflicts.push({id:entry.id,reason:'baja-modificada-durante-envio'});continue}
+     const proof=plan.action==='ack-delete'?remote:await sendTombstone({uid,session,cfg,fetcher,plan});
+     assert(proof.deleted&&json(proof.record)===json(remote.record),'La baja central alteró el contenido original');
+     await ackDelete(database,{uid,id:entry.id,expectedRev:entry.rev,record:proof.record,version:proof.version});
+     if(plan.action==='ack-delete')stats.acknowledged++;else stats.uploaded++;
+     continue;
+    }
     const decision=decideQueuedPush({entry,local,remote,baseline,requireVerifiedIntent});
     if(decision.action==='conflict'){stats.conflicts.push({id:entry.id,reason:decision.reason});continue}
     if(decision.action==='rebase'){
@@ -418,14 +490,14 @@
   stats.conflicts=[...reported.values()];
   return stats;
  }
- async function pull({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{}}){
+ async function pull({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{},enableTombstones=false}){
   validateIdentity({database,dbName,uid});
   const session=await freshSession(uid);
   await engine().verifySession({session,cfg,fetcher});
   const remote=await engine().scan({session,cfg,fetcher,onProgress});
   // An unexpectedly filtered cloud response must not erase or acknowledge
   // any portion of the owner's archived collection.
-  if(uid===OWNER)assert(remote.filter(x=>!x.deleted).length>=16523,'El catálogo central no supera el recuento de seguridad');
+  if(uid===OWNER)assert((enableTombstones?remote.length:remote.filter(x=>!x.deleted).length)>=16523,'El catálogo central no supera el recuento de seguridad');
   const local=await txRows(database,'comics');
   const baselines=await txRows(database,'sync_baseline');
   const queued=await txRows(database,'sync_outbox');
@@ -435,8 +507,14 @@
   const updates=[],conflicts=[],recoveredCoverKeys=new Set();
   for(const r of remote){
    const id=String(r.record.id);
-   if(r.deleted){conflicts.push({id,reason:'baja-central-pendiente-de-revision'});continue}
    const original=localById.get(id);
+   if(r.deleted){
+    if(!enableTombstones){conflicts.push({id,reason:'baja-central-pendiente-de-revision'});continue}
+    const plan=planRemoteDelete({local:original,remote:r,baseline:baseById.get(id),pending:dirty.has(id),uid});
+    if(plan.action==='conflict')conflicts.push({id,reason:plan.reason});
+    else if(plan.action!=='defer')updates.push({id,type:plan.action,original,record:plan.record,version:plan.version});
+    continue;
+   }
    const decision=decidePull({local:original,remote:r,baseline:baseById.get(id),pending:dirty.has(id)});
    if(decision.action==='conflict'){conflicts.push({id,reason:decision.reason});continue}
    if(decision.action==='defer')continue;
@@ -486,7 +564,7 @@
   })();
   try{return await running}finally{running=null;runningUid=null;runningDatabase=null}
  }
- const api={decidePull,decidePush,decideQueuedPush,planDelete,lookup,txRows,txOne,commitLocal,ackUpload,stagePreparedCover,uploadQueued,pull,syncNow};
+ const api={decidePull,decidePush,decideQueuedPush,planDelete,planRemoteDelete,lookup,txRows,txOne,commitLocal,ackUpload,stagePreparedCover,uploadQueued,pull,syncNow};
  root.MCAutoSyncV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
