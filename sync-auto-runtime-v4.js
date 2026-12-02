@@ -217,10 +217,12 @@
    work('both').catch(e=>console.warn('MI COMICTECA arranque cloud pendiente',e));
   };
   setTimeout(kick,100);
-  if(candidate()&&!RELEASE_APPROVED){
+  // Keep the staged-rollout scheduler alive even if auth is not ready at
+  // DOMContentLoaded or a guest/account switch occurs. Each work() still
+  // requires fresh server authorization before any private transport.
+  if(!RELEASE_APPROVED){
    const poll=()=>{
-    if(!candidate())return;
-    if(STATE.enabled&&!root.document?.hidden&&!root.MC_CATALOG_BOOT_PENDING&&typeof db!=='undefined'&&db&&!job&&!timer){
+    if(candidate()&&!root.document?.hidden&&!root.MC_CATALOG_BOOT_PENDING&&!root.MC_CATALOG_PROTECTION_PENDING&&typeof db!=='undefined'&&db&&DBN==='comicteca-user-'+MC_ACCOUNT_ID&&!job&&!timer){
      work('both').catch(e=>console.warn('MI COMICTECA recuperación automática pendiente',e));
     }
     setTimeout(poll,20000);
@@ -254,9 +256,9 @@
    }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
   }
   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
-  return {version:'20261202-account-rollout1',pending:entries.length,items,status:{...STATE}};
+  return {version:'20261202-account-rollout2',pending:entries.length,items,status:{...STATE}};
  }
- const api={release:'20261202-account-rollout1',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ const api={release:'20261202-account-rollout2',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

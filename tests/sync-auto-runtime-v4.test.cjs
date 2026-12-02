@@ -658,3 +658,33 @@ test('rollout is authorized per verified account and quarantines unproven legacy
  verified={id:uid,app_metadata:{}};
  assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,1);
 });
+
+test('late account readiness and temporary guest state cannot stop authorized periodic reconciliation',async()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../sync-auto-runtime-v4.js'),'utf8');
+ const uid='11111111-1111-4111-8111-111111111111';
+ const timers=new Map(),events=new Map();let seq=0,auth=0,allowed=true;
+ const calls=[];
+ const win={document:{readyState:'loading',hidden:false,addEventListener:(n,fn)=>events.set(n,fn)},
+  MI_COMICOTECA_CLOUD:{url:'https://example.supabase.co',publishableKey:'pk'},
+  CommercialBilling:{currentUser:async()=>({id:uid})},
+  localStorage:{getItem:()=>JSON.stringify({user:{id:uid},access_token:'token'})},
+  MCAutoCoversV4:{},MCAutoSyncV4:{syncNow:async o=>{calls.push(o.uid);return {sent:{pending:0,conflicts:[]},received:{downloaded:0,conflicts:[]}}}},
+  addEventListener:(n,fn)=>events.set(n,fn),dispatchEvent:()=>{}};
+ const ctx={window:win,db:{},DBN:'comicteca-guest-v1',MC_ACCOUNT_ID:'guest',MC_IMPORT_TEST:false,
+  fetch:async()=>{auth++;return {ok:true,json:async()=>({id:uid,app_metadata:{mc_sync_v4_enabled:allowed}})}},
+  console,Promise,Date,setTimeout:(fn,ms)=>{const id=++seq;timers.set(id,{fn,ms});return id},clearTimeout:id=>timers.delete(id)};
+ vm.runInNewContext(source,ctx);events.get('DOMContentLoaded')();
+ async function tick(ms){const entry=[...timers.entries()].find(([,t])=>t.ms===ms);assert.ok(entry,'timer '+ms);timers.delete(entry[0]);entry[1].fn();for(let i=0;i<30;i++)await Promise.resolve();}
+ await tick(100);await tick(20000);assert.equal(auth,0);assert.deepEqual(calls,[]);
+ ctx.MC_ACCOUNT_ID=uid;ctx.DBN='comicteca-user-'+uid;ctx.db={};
+ await tick(20000);assert.equal(auth,1);assert.deepEqual(calls,[uid]);
+ ctx.MC_ACCOUNT_ID='guest';ctx.DBN='comicteca-guest-v1';ctx.db={};
+ await tick(20000);assert.equal(auth,1);
+ ctx.MC_ACCOUNT_ID=uid;ctx.DBN='comicteca-user-'+uid;ctx.db={};allowed=false;
+ await tick(20000);assert.equal(auth,2);assert.deepEqual(calls,[uid],'revoked account cannot transport');
+ allowed=true;win.MC_CATALOG_PROTECTION_PENDING=true;
+ await tick(20000);assert.equal(auth,2);
+ win.MC_CATALOG_PROTECTION_PENDING=false;
+ await tick(20000);assert.equal(auth,3);assert.deepEqual(calls,[uid,uid]);
+ assert.equal([...timers.values()].filter(t=>t.ms===20000).length,1);
+});
