@@ -1,0 +1,22 @@
+name: Maestro immutable source inventory
+on:
+  push:
+    branches: [commercial-published]
+    paths:
+      - 'scripts/stage_master_snapshot.py'
+      - '.github/workflows/master-source-inventory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read and verify every immutable source blob without database writes
+        run: python3 scripts/stage_master_snapshot.py --commit 20ce4fb0a0ae7ea71eacea787dd4fea8ab00d907
