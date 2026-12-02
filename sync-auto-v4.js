@@ -65,6 +65,9 @@
  function decidePull({local,remote,baseline,pending}){
   if(!remote||remote.deleted)return {action:'conflict',reason:'eliminacion-o-ficha-remota-no-disponible'};
   if(pending)return {action:'defer',reason:'cambios-locales-pendientes'};
+  if(baseline?.version&&(!Number.isFinite(Date.parse(remote.version))||Date.parse(remote.version)<Date.parse(baseline.version)||
+    (remote.version===baseline.version&&json(remote.record)!==json(baseline.record))))
+   return {action:'conflict',reason:'version-remota-retrocedida-o-inconsistente'};
   if(!local)return {action:'download',record:remote.record,version:remote.version};
   if(json(local)===json(remote.record))return {action:'ack',record:remote.record,version:remote.version};
   if(!baseline?.record)return {action:'conflict',reason:'primera-sincronizacion-con-diferencias'};
@@ -141,12 +144,13 @@
   }
   return result;
  }
- function decideQueuedPush({entry,local,remote,baseline}){
+ function decideQueuedPush({entry,local,remote,baseline,requireVerifiedIntent=false}){
   if(entry?.op==='delete'||entry?.op==='remove')
    return {action:'conflict',reason:'baja-pendiente-de-tombstone-CAS'};
   if(entry?.op!=null&&entry?.op!=='save'&&entry?.op!=='import')
    return {action:'conflict',reason:'operacion-outbox-no-admitida'};
   // Never send a stale local copy in place of an explicitly queued edit.
+  if(requireVerifiedIntent&&!entry?.desiredRecord)return {action:'conflict',reason:'intencion-antigua-sin-respaldo-verificado'};
   if(entry?.desiredRecord&&(!local||json(entry.desiredRecord)!==json(local)))
    return {action:'conflict',reason:'edicion-pendiente-no-coincide-con-copia-local'};
   // Old devices may have a clean cached record but no recorded baseline.
@@ -295,7 +299,7 @@
   if(!state||state.uid!==uid){state={uid,seq:0,failures:new Map()};attemptsByDb.set(database,state)}
   return state;
  }
- async function uploadQueued({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{},limit=MAX_UPLOADS}){
+ async function uploadQueued({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{},limit=MAX_UPLOADS,requireVerifiedIntent=false}){
   validateIdentity({database,dbName,uid});
   const session=await freshSession(uid);
   await engine().verifySession({session,cfg,fetcher});
@@ -315,7 +319,7 @@
    const baseline=storedBaseline?.uid===uid?storedBaseline:null;
    try{
     const remote=await lookup({uid,session,cfg,id:entry.id,fetcher});
-    const decision=decideQueuedPush({entry,local,remote,baseline});
+    const decision=decideQueuedPush({entry,local,remote,baseline,requireVerifiedIntent});
     if(decision.action==='conflict'){stats.conflicts.push({id:entry.id,reason:decision.reason});continue}
     if(decision.action==='rebase'){
      // Persist the merged value and its newly verified cloud ancestor in

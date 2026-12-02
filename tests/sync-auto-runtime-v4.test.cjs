@@ -639,3 +639,22 @@ test('a scheduled retry cannot start a transport against another private account
  assert.deepEqual(calls,[uid]);assert.equal(timers.size,0);
  assert.equal(win.MCAutoSyncRuntimeV4.getStatus().scheduled,false);
 });
+
+
+test('rollout is authorized per verified account and quarantines unproven legacy edits',async()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../sync-auto-runtime-v4.js'),'utf8');
+ const uid='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+ let verified={id:uid,app_metadata:{}},calls=[];
+ const win={MI_COMICOTECA_CLOUD:{url:'https://example.supabase.co',publishableKey:'pk'},CommercialBilling:{currentUser:async()=>({id:uid})},localStorage:{getItem:()=>JSON.stringify({user:{id:uid},access_token:'token'})},MCAutoCoversV4:{},MCAutoSyncV4:{uploadQueued:async o=>{calls.push(o);return {pending:0,conflicts:[]}}},dispatchEvent:()=>{}};
+ const ctx={window:win,db:{},DBN:'comicteca-user-'+uid,MC_ACCOUNT_ID:uid,MC_IMPORT_TEST:false,fetch:async()=>({ok:true,json:async()=>verified}),console,Promise,Date,setTimeout,clearTimeout};
+ vm.runInNewContext(source,ctx);const api=win.MCAutoSyncRuntimeV4;
+ assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,0);
+ verified={id:other,app_metadata:{mc_sync_v4_enabled:true}};
+ assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,0);
+ verified={id:uid,user_metadata:{mc_sync_v4_enabled:true}};
+ assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,0);
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true}};
+ await api.uploadQueued();assert.equal(calls.length,1);assert.equal(calls[0].uid,uid);assert.equal(calls[0].requireVerifiedIntent,true);
+ verified={id:uid,app_metadata:{}};
+ assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,1);
+});

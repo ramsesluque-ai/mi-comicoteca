@@ -8,10 +8,10 @@
  // Pilot remains fail-closed: only the designated UID and a fresh server-side
  // app_metadata flag can authorize this runtime. Global release stays gated.
  const PILOT_UID='f7847aa2-1243-4d04-87a8-18b41e2a1aa6';
- function candidate(){return RELEASE_APPROVED||(typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID===PILOT_UID);}
+ // Each account can be considered for staged rollout; server-owned app_metadata remains authoritative.
+ function candidate(){return RELEASE_APPROVED||(typeof MC_ACCOUNT_ID==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(MC_ACCOUNT_ID)&&!(typeof MC_IMPORT_TEST==='boolean'&&MC_IMPORT_TEST));}
  async function authorize(options){
   if(RELEASE_APPROVED)return true;
-  if(options.uid!==PILOT_UID)return false;
   const who=await root.CommercialBilling?.currentUser?.();
   if(who?.id!==options.uid)return false;
   let session=null;
@@ -24,7 +24,9 @@
   // Fail closed for writes, but keep retrying authorization on the same account.
   if(!response.ok){if(response.status>=500||[408,425,429].includes(response.status))throw Error('Autorización HTTP '+response.status);return false}
   const verified=await response.json();
-  return verified?.id===options.uid&&verified?.app_metadata?.mc_sync_v4_pilot===true&&MC_ACCOUNT_ID===options.uid&&DBN===options.dbName&&db===options.database;
+  return verified?.id===options.uid&&
+   (verified?.app_metadata?.mc_sync_v4_enabled===true||(options.uid===PILOT_UID&&verified?.app_metadata?.mc_sync_v4_pilot===true))&&
+   MC_ACCOUNT_ID===options.uid&&DBN===options.dbName&&db===options.database;
  }
  const STATE={enabled:RELEASE_APPROVED,running:false,scheduled:false,lastError:null,lastSuccessful:null,
   lastUploads:0,lastDownloads:0,lastConflicts:0,pending:null};
@@ -71,7 +73,7 @@
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(MC_ACCOUNT_ID)||DBN!=='comicteca-user-'+MC_ACCOUNT_ID)
    throw Error('Cuenta y almacén privado no coinciden; sincronización bloqueada');
   if(!root.MCAutoSyncV4||!root.MCAutoCoversV4)throw Error('Motor de sincronización privada no cargado');
-  return {database:db,dbName:DBN,uid:MC_ACCOUNT_ID,cfg:root.MI_COMICOTECA_CLOUD,coverTransport:root.MCAutoCoversV4};
+  return {database:db,dbName:DBN,uid:MC_ACCOUNT_ID,cfg:root.MI_COMICOTECA_CLOUD,coverTransport:root.MCAutoCoversV4,requireVerifiedIntent:MC_ACCOUNT_ID!==PILOT_UID};
  }
  function update(result,mode){
   STATE.lastError=null;STATE.lastSuccessful=new Date().toISOString();
@@ -140,7 +142,7 @@
      throw Error('Cambio de cuenta durante sincronización; resultado descartado');
     STATE.enabled=authorized;
     emit();
-    if(!STATE.enabled)return {paused:true,reason:'Piloto no autorizado por el servidor'};
+    if(!STATE.enabled)return {paused:true,reason:'Sincronización aún no habilitada para esta cuenta'};
     const engine=root.MCAutoSyncV4;
     const result=mode==='push'?{sent:await engine.uploadQueued(options)}:
       mode==='pull'?{received:await engine.pull(options)}:await engine.syncNow(options);
@@ -218,7 +220,7 @@
   if(candidate()&&!RELEASE_APPROVED){
    const poll=()=>{
     if(!candidate())return;
-    if(!root.document?.hidden&&!root.MC_CATALOG_BOOT_PENDING&&typeof db!=='undefined'&&db&&!job&&!timer){
+    if(STATE.enabled&&!root.document?.hidden&&!root.MC_CATALOG_BOOT_PENDING&&typeof db!=='undefined'&&db&&!job&&!timer){
      work('both').catch(e=>console.warn('MI COMICTECA recuperación automática pendiente',e));
     }
     setTimeout(poll,20000);
@@ -252,9 +254,9 @@
    }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
   }
   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
-  return {version:'20261201-browser-update3',pending:entries.length,items,status:{...STATE}};
+  return {version:'20261202-account-rollout1',pending:entries.length,items,status:{...STATE}};
  }
- const api={release:'20261201-browser-update3',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ const api={release:'20261202-account-rollout1',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

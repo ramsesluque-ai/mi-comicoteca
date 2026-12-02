@@ -157,3 +157,18 @@ test('independent desktop and mobile edits are rebased without overwriting the r
  assert.equal(engine.decideQueuedPush({entry,local:{...local,title:'Changed on PC'},remote:remote(changed),baseline:base}).action,'conflict');
  assert.equal(engine.decideQueuedPush({entry,local,remote:remote({...changed,coverKey:'replacement'}),baseline:base}).action,'conflict');
 });
+
+
+test('rollout quarantines old unproven outbox entries without uploading or dropping them',()=>{
+ const old={id:A.id,rev:'old'};
+ assert.equal(engine.decideQueuedPush({entry:old,local:A,remote:null,baseline:null,requireVerifiedIntent:true}).reason,'intencion-antigua-sin-respaldo-verificado');
+ assert.equal(engine.decideQueuedPush({entry:{...old,desiredRecord:A},local:A,remote:null,baseline:null,requireVerifiedIntent:true}).action,'insert');
+});
+test('remote regression cannot overwrite local data even when local matches baseline',()=>{
+ const current={...A,character:'Batman',universe:'DC',status:'On Wish List'};
+ const base={record:current,version:'2026-12-01T22:00:00Z'};
+ for(const v of ['2026-11-11T20:29:39Z',base.version]){
+  assert.equal(engine.decidePull({local:current,remote:remote(A,v),baseline:base,pending:false}).reason,'version-remota-retrocedida-o-inconsistente');
+ }
+ assert.equal(engine.decidePull({local:current,remote:remote({...current,notes:'new'},'2026-12-02T07:00:00Z'),baseline:base,pending:false}).action,'download');
+});
