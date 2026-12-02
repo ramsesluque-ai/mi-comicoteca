@@ -191,7 +191,8 @@ function fake(){
  const unreadable=fake();
  let unreadableGets=0;
  const unreadableFetch=async(url,opts)=>{
-   if(opts.method==='GET'&&++unreadableGets===1)return {ok:false,status:404};
+   if(new URL(url).pathname==='/auth/v1/user')return {ok:true,status:200,json:async()=>({id:uid})};
+    if(opts.method==='GET'&&++unreadableGets===1)return {ok:false,status:404};
    throw Error('network offline');
  };
  await assert.rejects(()=>transport.copyIfAbsent({...args,key:'network-unreadable',fetchImpl:unreadableFetch}),/Subida incierta/);
