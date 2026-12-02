@@ -30,7 +30,7 @@
   const authenticated=await verify();
   assert(authenticated?.id===uid,'La identidad verificada no coincide con la base local.');
   const rows=[],seen=new Set(),versions=new Map();
-  let last=null,complete=false,tombstones=0;
+  let last=null,complete=false,tombstones=0,verifiedTombstones=0;
   const base=String(cfg.url).replace(/\/+$/,'');
   for(let page=0;page<MAX_PAGES;page++){
    const query='?select=user_id,local_id,metadata,updated_at&user_id=eq.'+encodeURIComponent(uid)+'&order=local_id.asc&limit='+PAGE+(last===null?'':'&local_id=gt.'+encodeURIComponent(last));
@@ -56,7 +56,14 @@
     if(!key.startsWith('comics:'))continue;
     const m=x.metadata||{},id=key.slice(7);
     assert(m.kind==='comics'&&id,'Clave de cómic sin tipo o ID válido.');
-    if(m.deleted===true){tombstones++;continue;}
+    if(m.deleted===true){
+     tombstones++;
+     // Only a preserved, versioned V4 deletion counts toward the historical
+     // recovery floor. Legacy/incomplete tombstones never justify a short scan.
+     if(m.record&&String(m.record.id)===id&&typeof m.deletedAt==='string'&&Number.isFinite(Date.parse(m.deletedAt))&&
+        typeof x.updated_at==='string'&&Number.isFinite(Date.parse(x.updated_at)))verifiedTombstones++;
+     continue;
+    }
     assert(m.record&&typeof m.record==='object'&&String(m.record.id)===id,'Ficha remota incompleta o con ID distinto.');
     rows.push(m.record);
     if(typeof x.updated_at==='string'&&Number.isFinite(Date.parse(x.updated_at)))versions.set(id,x.updated_at);
@@ -65,8 +72,9 @@
    if(batch.length===0){complete=true;break;}
   }
   assert(complete,'La lectura de Supabase ha quedado incompleta; restauración cancelada.');
-  return {rows,versions,tombstones,scanned:seen.size};
+  return {rows,versions,tombstones,verifiedTombstones,scanned:seen.size};
  }
+ function coveredCount(snapshot){return snapshot.rows.length+snapshot.verifiedTombstones;}
  async function verifiedSnapshot(rows,hasher=crypto.subtle.digest.bind(crypto.subtle)){
   const payload=JSON.stringify(rows);
   assert(typeof payload==='string','No se pudo verificar el respaldo cloud');
@@ -93,7 +101,9 @@
      if(count.result!==0||pending?.result?.length){transaction.abort();return}
      checked=true;
      const existing=new Set((known?.result||[]).map(x=>String(x.id)));
+     const deleted=new Set((known?.result||[]).filter(x=>x.uid===uid&&x.deleted===true).map(x=>String(x.id)));
      for(const row of rows){
+      if(deleted.has(String(row.id))){transaction.abort();return}
       store.add(row); // never put; a collision aborts the whole transaction
       const id=String(row.id),version=versions.get(id);
       if(baseline&&version&&!existing.has(id))baseline.add({id,uid,record:row,version,at:new Date().toISOString()});
@@ -124,7 +134,7 @@
     const keys=store.getAllKeys();
     const baseline=withBaseline?transaction.objectStore('sync_baseline'):null;
     const known=baseline?.getAll();
-    let existingKeys=null,queuedIds=null,knownIds=baseline?null:new Set();
+    let existingKeys=null,queuedIds=null,knownIds=baseline?null:new Set(),deletedIds=new Set();
     const reconcile=()=>{
      if(!existingKeys||!queuedIds||!knownIds)return;
      const existing=new Set(existingKeys.map(String));
@@ -135,7 +145,7 @@
       if(!id){transaction.abort();return}
       if(existing.has(id)){present++;continue}
       // Local deletions are durable intent. Add-only cloud recovery must never resurrect them.
-      if(queuedIds.has(id))continue;
+      if(queuedIds.has(id)||deletedIds.has(id))continue;
       existing.add(id);store.add(row);added++;
       // The authenticated remote snapshot is the common ancestor of this new
       // cached record. Capture it atomically, without replacing an existing
@@ -149,7 +159,7 @@
     };
     keys.onsuccess=()=>{existingKeys=keys.result;reconcile()};
     pending.onsuccess=()=>{queuedIds=new Set(pending.result.map(x=>String(x.id)));reconcile()};
-    if(known){known.onsuccess=()=>{knownIds=new Set(known.result.map(x=>String(x.id)));reconcile()};known.onerror=()=>transaction.abort()}
+    if(known){known.onsuccess=()=>{knownIds=new Set(known.result.map(x=>String(x.id)));deletedIds=new Set(known.result.filter(x=>x.uid===uid&&x.deleted===true).map(x=>String(x.id)));reconcile()};known.onerror=()=>transaction.abort()}
     keys.onerror=()=>transaction.abort();
     pending.onerror=()=>transaction.abort();
     transaction.oncomplete=()=>resolve({added,present,onlyLocal});
@@ -171,9 +181,9 @@
    let remembered=0;
    try{remembered=Number(localStorage.getItem('mc-catalog-cloud-seen-'+uid)||0)}catch(_){}
    const owner='0bcbe06d-263d-4ac1-a516-355d27d417f1';
-   if(uid===owner)assert(result.rows.length>=16523,'Lectura parcial del catálogo verificado (16.523 fichas); no se modificó IndexedDB.');
-   assert(result.rows.length>0||remembered===0,'Supabase devolvió una colección vacía inesperada.');
-   assert(result.rows.length>=remembered,'Supabase devolvió menos fichas que el último recuento seguro. Reconciliación detenida.');
+   if(uid===owner)assert(coveredCount(result)>=16523,'Lectura parcial del catálogo verificado (16.523 fichas); no se modificó IndexedDB.');
+   assert(coveredCount(result)>0||remembered===0,'Supabase devolvió una colección vacía inesperada.');
+   assert(coveredCount(result)>=remembered,'Supabase devolvió menos fichas que el último recuento seguro. Reconciliación detenida.');
    if(!result.rows.length)return {state:'cloud-empty',before,added:0,after:before,cloud:0};
    // Prove that the remote snapshot is fully serializable before any IndexedDB write.
    const proof=await verifiedSnapshot(result.rows,hasher);
@@ -188,7 +198,7 @@
    const merged=await mergeMissingAtomically(database,result.rows,uid,result.versions);
    const after=await countLocal(database);
    assert(after>=before,'La reconciliación no debe eliminar fichas locales.');
-   try{localStorage.setItem('mc-catalog-cloud-seen-'+uid,String(result.rows.length))}catch(_){}
+   try{localStorage.setItem('mc-catalog-cloud-seen-'+uid,String(coveredCount(result)))}catch(_){}
    return {state:'add-only-reconciled',before,after,cloud:result.rows.length,added:merged.added,
      kept:merged.present,onlyLocal:merged.onlyLocal,sha256:proof.sha,coverBinariesRestored:false,cloudWrites:false};
   })();
@@ -269,11 +279,15 @@
    // recovery baseline, not a cloud write target. A filtered/partial RLS read
    // must never masquerade as a legitimately empty account.
    const owner='0bcbe06d-263d-4ac1-a516-355d27d417f1';
-   if(uid===owner)assert(result.rows.length>=16523,'La nube ha devuelto menos fichas de las 16.523 verificadas. No se mostrará un catálogo parcial o vacío.');
-   assert(result.rows.length>0||remembered===0,'La colección remota aparece vacía aunque ya existía: carga bloqueada para evitar un falso catálogo nuevo.');
+   if(uid===owner)assert(coveredCount(result)>=16523,'La nube ha devuelto menos fichas de las 16.523 verificadas. No se mostrará un catálogo parcial o vacío.');
+   assert(coveredCount(result)>0||remembered===0,'La colección remota aparece vacía aunque ya existía: carga bloqueada para evitar un falso catálogo nuevo.');
+   assert(coveredCount(result)>=remembered,'La nube ha devuelto menos fichas que el último recuento seguro.');
    if(!result.rows.length){
+    const verified=await verify();
+    assert(verified?.id===uid&&getAccountSession(uid).user.id===uid,'La sesión cambió durante la restauración.');
+    try{localStorage.setItem('mc-catalog-cloud-seen-'+uid,String(coveredCount(result)))}catch(_){}
     document.getElementById('mc-catalog-startup-status')?.remove();
-    return {state:'new',count:0};
+    return {state:result.verifiedTombstones?'restored':'new',count:0};
    }
    const snapshot=await verifiedSnapshot(result.rows,hasher);
    const verified=await verify();
@@ -284,7 +298,7 @@
    await restoreAtomically(database,result.rows,uid,result.versions);
    const after=await countLocal(database);
    assert(after===result.rows.length,'La recuperación local no ha superado la verificación de recuento.');
-   try{localStorage.setItem('mc-catalog-cloud-seen-'+uid,String(result.rows.length))}catch(_){}
+   try{localStorage.setItem('mc-catalog-cloud-seen-'+uid,String(coveredCount(result)))}catch(_){}
    document.getElementById('mc-catalog-startup-status')?.remove();
    return {state:'restored',count:after,sha256:snapshot.sha,bytes:snapshot.bytes,coversRestored:false};
   }catch(e){
@@ -307,7 +321,7 @@
   const cloud=await scanCloud({uid,cfg,fetcher,verify});
   assert(cloud.rows.length>0,'La nube no ha devuelto fichas; recuperación bloqueada.');
   const owner='0bcbe06d-263d-4ac1-a516-355d27d417f1';
-  if(uid===owner)assert(cloud.rows.length>=16523,'Lectura incompleta del catálogo del propietario.');
+  if(uid===owner)assert(coveredCount(cloud)>=16523,'Lectura incompleta del catálogo del propietario.');
   const ids=new Set();
   for(const row of cloud.rows){
    const id=String(row?.id??'');

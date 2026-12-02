@@ -688,3 +688,27 @@ test('late account readiness and temporary guest state cannot stop authorized pe
  await tick(20000);assert.equal(auth,3);assert.deepEqual(calls,[uid,uid]);
  assert.equal([...timers.values()].filter(t=>t.ms===20000).length,1);
 });
+
+test('runtime only passes tombstone capability after fresh account-scoped server authorization',async()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../sync-auto-runtime-v4.js'),'utf8');
+ const uid='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+ let verified={id:uid,app_metadata:{mc_sync_v4_enabled:true}},flags=[];
+ const win={MI_COMICOTECA_CLOUD:{url:'https://example.supabase.co',publishableKey:'pk'},CommercialBilling:{currentUser:async()=>({id:uid})},localStorage:{getItem:()=>JSON.stringify({user:{id:uid},access_token:'token'})},MCAutoCoversV4:{},MCAutoSyncV4:{
+  uploadQueued:async o=>{flags.push(o.enableTombstones);return {pending:0,conflicts:[]}},
+  pull:async o=>{flags.push(o.enableTombstones);return {downloaded:0,conflicts:[]}},
+  syncNow:async o=>{flags.push(o.enableTombstones);return {sent:{pending:0,conflicts:[]},received:{downloaded:0,conflicts:[]}}}
+ },dispatchEvent:()=>{}};
+ const ctx={window:win,db:{},DBN:'comicteca-user-'+uid,MC_ACCOUNT_ID:uid,MC_IMPORT_TEST:false,fetch:async()=>({ok:true,json:async()=>verified}),console,Promise,Date,setTimeout,clearTimeout};
+ vm.runInNewContext(source,ctx);const api=win.MCAutoSyncRuntimeV4;
+ await api.uploadQueued();assert.deepEqual(flags,[false]);
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true},user_metadata:{mc_sync_v4_tombstones:true}};
+ await api.pull();assert.deepEqual(flags,[false,false]);
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true}};
+ await api.syncNow();assert.deepEqual(flags,[false,false,true]);
+ verified={id:other,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true}};
+ assert.equal((await api.uploadQueued()).paused,true);assert.deepEqual(flags,[false,false,true]);
+ verified={id:uid,app_metadata:{mc_sync_v4_tombstones:true}};
+ assert.equal((await api.uploadQueued()).paused,true);assert.deepEqual(flags,[false,false,true]);
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true}};
+ await api.uploadQueued();assert.deepEqual(flags,[false,false,true,false]);
+});

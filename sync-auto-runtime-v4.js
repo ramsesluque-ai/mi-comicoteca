@@ -11,6 +11,7 @@
  // Each account can be considered for staged rollout; server-owned app_metadata remains authoritative.
  function candidate(){return RELEASE_APPROVED||(typeof MC_ACCOUNT_ID==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(MC_ACCOUNT_ID)&&!(typeof MC_IMPORT_TEST==='boolean'&&MC_IMPORT_TEST));}
  async function authorize(options){
+  options.enableTombstones=false;
   if(RELEASE_APPROVED)return true;
   const who=await root.CommercialBilling?.currentUser?.();
   if(who?.id!==options.uid)return false;
@@ -24,9 +25,13 @@
   // Fail closed for writes, but keep retrying authorization on the same account.
   if(!response.ok){if(response.status>=500||[408,425,429].includes(response.status))throw Error('Autorización HTTP '+response.status);return false}
   const verified=await response.json();
-  return verified?.id===options.uid&&
+  const approved=verified?.id===options.uid&&
    (verified?.app_metadata?.mc_sync_v4_enabled===true||(options.uid===PILOT_UID&&verified?.app_metadata?.mc_sync_v4_pilot===true))&&
    MC_ACCOUNT_ID===options.uid&&DBN===options.dbName&&db===options.database;
+  // Separate server-owned opt-in for the already tested CAS deletion path.
+  // No existing account is enabled by this code change; no browser flag can authorize it.
+  options.enableTombstones=approved===true&&verified?.app_metadata?.mc_sync_v4_tombstones===true;
+  return approved;
  }
  const STATE={enabled:RELEASE_APPROVED,running:false,scheduled:false,lastError:null,lastSuccessful:null,
   lastUploads:0,lastDownloads:0,lastConflicts:0,pending:null};
@@ -256,9 +261,9 @@
    }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
   }
   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
-  return {version:'20261202-account-rollout2',pending:entries.length,items,status:{...STATE}};
+  return {version:'20261202-tombstone-gate1',pending:entries.length,items,status:{...STATE}};
  }
- const api={release:'20261202-account-rollout2',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ const api={release:'20261202-tombstone-gate1',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

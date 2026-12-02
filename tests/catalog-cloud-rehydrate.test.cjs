@@ -195,3 +195,32 @@ test('a changed server identity before restore prevents any local write',async()
  let checks=0;const d=fakeDb(),x=initialize({cloud:[record('a')],verifyOverride:async()=>({id:++checks===1?uid:other})});
  await assert.rejects(()=>x.run(d),/sesión cambió/);assert.equal(d.changes,0);assert.equal(d.rows.size,0);
 });
+
+function validTombstone(id){
+ const row=record(id);
+ return {...row,updated_at:'2026-12-02T12:00:00.001Z',metadata:{...row.metadata,deleted:true,deletedAt:'2026-12-02T12:00:00.001Z'}};
+}
+test('verified tombstones satisfy the historic count without resurrecting deleted comics',async()=>{
+ const d=fakeDb(),x=initialize({cloud:[validTombstone('a'),record('b')],wasKnown:2});
+ const v=await x.run(d);
+ assert.equal(v.count,1);assert.ok(d.rows.has('b'));assert.ok(!d.rows.has('a'));
+ assert.equal(x.localStorage.getItem('mc-catalog-cloud-seen-'+uid),'2');
+});
+test('fully deleted known catalog is valid only when each preserved tombstone is verified',async()=>{
+ const d=fakeDb(),x=initialize({cloud:[validTombstone('a'),validTombstone('b')],wasKnown:2});
+ const v=await x.run(d);assert.equal(v.state,'restored');assert.equal(v.count,0);
+ assert.equal(d.changes,0);assert.equal(x.localStorage.getItem('mc-catalog-cloud-seen-'+uid),'2');
+ const y=initialize({cloud:[{...validTombstone('a'),metadata:{kind:'comics',deleted:true}}],wasKnown:2});
+ await assert.rejects(()=>y.run(fakeDb()),/aparece vacía/);
+});
+test('partial catalog cannot pass historic floor with unverified tombstones',async()=>{
+ const d=fakeDb(),x=initialize({cloud:[validTombstone('a'),record('b')],wasKnown:3});
+ await assert.rejects(()=>x.run(d),/último recuento seguro/);assert.equal(d.changes,0);
+});
+test('add-only restore cannot resurrect a previously acknowledged local tombstone',async()=>{
+ const x=initialize(),d=fakeDb([],[],[{id:'a',uid,deleted:true,version:'2026-12-02T12:00:00.001Z',record:{id:'a'}}]);
+ const r=await x.api.mergeMissingAtomically(d,[{id:'a'}],uid,new Map([['a','2026-12-01T12:00:00Z']]));
+ assert.equal(r.added,0);assert.equal(d.rows.size,0);
+ await assert.rejects(()=>x.api.restoreAtomically(d,[{id:'a'}],uid),/Restauración cancelada/);
+ assert.equal(d.rows.size,0);
+});
