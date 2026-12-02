@@ -39,3 +39,13 @@ test('scoped user_comics trigger preserves monotonic explicit CAS versions',()=>
  assert.match(sql,/create trigger trg_user_comics_updated_at[\s\S]*?on public\.user_comics/i);
  assert.doesNotMatch(sql,/create or replace function public\.set_updated_at\(/i);
 });
+
+const hardDeleteSql=fs.readFileSync('sql/mc_user_comics_hard_delete_guard.sql','utf8');
+const hardDeleteMigration=fs.readFileSync('supabase/migrations/20261202105500_mc_user_comics_hard_delete_guard.sql','utf8');
+
+test('authenticated clients cannot bypass CAS tombstones with a hard DELETE',()=>{
+ assert.equal(hardDeleteSql,hardDeleteMigration,'Hard-delete guard SQL copy must match the migration');
+ assert.match(hardDeleteSql,/drop policy if exists user_comics_delete_own on public\\.user_comics/i);
+ assert.match(hardDeleteSql,/revoke delete on table public\\.user_comics from public, anon, authenticated/i);
+ assert.doesNotMatch(hardDeleteSql,/grant\\s+delete/i);
+});

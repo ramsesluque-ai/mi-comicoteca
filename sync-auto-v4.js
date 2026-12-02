@@ -103,8 +103,8 @@
  }
  // Prepare a versioned tombstone only with an explicit pending deletion
  // and a common ancestor matching the authenticated server row. This planner
- // has no side effects and is NOT wired to cloud writes until the RPC is
- // deployed and the isolated two-user tombstone contract is approved.
+ // has no side effects. The CAS RPC is deployed; cloud tombstone writes stay
+ // opt-in (enableTombstones=false by default) until live two-user RLS/E2E passes.
  function planDelete({entry,local,remote,baseline,uid}){
   if(!entry||entry.uid!==uid||!['delete','remove'].includes(entry.op)||local)
    return {action:'conflict',reason:'baja-local-no-verificada'};
@@ -117,8 +117,8 @@
   return {action:'tombstone',id:entry.id,expectedVersion:remote.version};
  }
  // A durable delete intent takes precedence over a surviving local row.
- // Until the authenticated CAS tombstone RPC is deployed and E2E-tested,
- // never ACK, insert or update a queued deletion (including legacy op names).
+ // With enableTombstones=false (the default), queued deletes remain conflicts;
+ // only the explicitly gated CAS path above may send a tombstone.
  // Reconcile independent changes against a known common ancestor.
  // Restrict automatic rebasing to edits that do not alter any cover field
  // or record identity. Divergent edits to the same field stay pending.
