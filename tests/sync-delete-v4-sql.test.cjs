@@ -41,7 +41,7 @@ test('scoped user_comics trigger preserves monotonic explicit CAS versions',()=>
 });
 
 const hardDeleteSql=fs.readFileSync('sql/mc_user_comics_hard_delete_guard.sql','utf8');
-const hardDeleteMigration=fs.readFileSync('supabase/migrations/20261202105500_mc_user_comics_hard_delete_guard.sql','utf8');
+const hardDeleteMigration=fs.readFileSync('supabase/migrations/20261202110730_mc_user_comics_hard_delete_guard.sql','utf8');
 
 test('authenticated clients cannot bypass CAS tombstones with a hard DELETE',()=>{
  assert.equal(hardDeleteSql,hardDeleteMigration,'Hard-delete guard SQL copy must match the migration');
