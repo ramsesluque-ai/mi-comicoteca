@@ -28,7 +28,9 @@ jobs:
         run: |
           npm install --no-save --no-package-lock playwright@1.56.1
           node -e "require('playwright').chromium.executablePath()"
-      - name: Launch local HTTP server and test dashboard
+      - name: Launch local HTTP server and verify the anonymous public access gate
+        env:
+          COMICTECA_EXPECT_PUBLIC_GATE: '1'
         shell: bash
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/comicteca-server.log 2>&1 &

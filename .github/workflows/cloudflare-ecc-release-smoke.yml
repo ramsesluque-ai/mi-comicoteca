@@ -1,65 +1,81 @@
-name: COMICTECA Cloudflare ECC Maestro release verification
+name: COMICTECA Maestro ECC official-domain verification
 on:
   push:
     branches: [commercial-published]
     paths:
       - 'index.html'
-      - 'search-engine.js'
       - 'master-static.js'
-      - 'manual-sync-v2-button.js'
-      - 'sync-v2-manual-plan.js'
-      - 'sync-v2-cover-inventory.js'
+      - 'master-series-ui.js'
       - 'master-data/publishers/ecc-001.json'
+      - 'sync-v2-manual-plan.js'
+      - 'manual-sync-v2-button.js'
+      - 'sync-v2-cover-inventory.js'
       - '.github/workflows/cloudflare-ecc-release-smoke.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: comicteca-cloudflare-ecc-release
+  group: comicteca-maestro-ecc-official-domain
   cancel-in-progress: true
 jobs:
-  cloudflare-release:
+  verify-official-domain:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Confirm current Maestro UI and reviewed ECC catalog are deployed on Cloudflare Workers
-        env:
-          BASE_URL: https://mi-comicoteca.ramsesluque.workers.dev
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Compare official Maestro and ECC assets with this exact commit
         shell: bash
         run: |
           set -euo pipefail
-          for attempt in $(seq 1 15); do
-            echo "Cloudflare production check attempt ${attempt}/15"
-            rm -f /tmp/mc-index.html /tmp/mc-ecc.json
-            curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' "${BASE_URL}/?release_probe=${GITHUB_SHA}" -o /tmp/mc-index.html || true
-            if grep -Fq 'master-static.js?v=20261113-morrison-editions' /tmp/mc-index.html 2>/dev/null; then
-              if curl -fsSL --max-time 30 -H 'Cache-Control: no-cache' "${BASE_URL}/master-data/publishers/ecc-001.json?v=20261112-ecc-refresh1&release_probe=${GITHUB_SHA}" -o /tmp/mc-ecc.json; then
-                if node - <<'NODE'
+          files=(index.html master-static.js master-series-ui.js master-data/publishers/ecc-001.json sync-v2-manual-plan.js manual-sync-v2-button.js sync-v2-cover-inventory.js)
+          for attempt in $(seq 1 10); do
+            echo "Checking https://micomicteca.es, attempt ${attempt}/10, commit ${GITHUB_SHA}"
+            ok=1
+            for file in "${files[@]}"; do
+              if [[ "${file}" == "index.html" ]]; then
+                url="https://micomicteca.es/?commit=${GITHUB_SHA}&attempt=${attempt}"
+              else
+                url="https://micomicteca.es/${file}?commit=${GITHUB_SHA}&attempt=${attempt}"
+              fi
+              target="/tmp/mc-official-${attempt}-$(basename "${file}")"
+              if ! curl -fsSL --max-time 25 -H 'Cache-Control: no-cache' "${url}" -o "${target}"; then
+                echo "MISSING ${file}"
+                ok=0
+                continue
+              fi
+              expected="$(sha256sum "${file}" | cut -d' ' -f1)"
+              actual="$(sha256sum "${target}" | cut -d' ' -f1)"
+              if [[ "${expected}" != "${actual}" ]]; then
+                echo "STALE ${file} expected=${expected} actual=${actual}"
+                ok=0
+              fi
+            done
+            # Verify the exact versioned URLs referenced by the browser entry point.
+            for file in master-static.js master-series-ui.js sync-v2-manual-plan.js manual-sync-v2-button.js sync-v2-cover-inventory.js; do
+              escaped="${file//./\\.}"
+              asset="$(grep -oE "src=\"${escaped}\\?v=[^\" ]+\"" index.html | head -n1 | cut -d'\"' -f2)"
+              if [[ -z "${asset}" ]] || ! curl -fsSL --max-time 25 -H 'Cache-Control: no-cache' "https://micomicteca.es/${asset}&commit=${GITHUB_SHA}" -o "/tmp/mc-browser-${file}" || ! cmp -s "${file}" "/tmp/mc-browser-${file}"; then
+                echo "STALE browser URL for ${file}: ${asset}"
+                ok=0
+              fi
+            done
+            if [[ "${ok}" == 1 ]]; then
+              node - <<'NODE'
           const fs=require('node:fs'),assert=require('node:assert/strict');
-          const rows=JSON.parse(fs.readFileSync('/tmp/mc-ecc.json','utf8'));
+          const rows=JSON.parse(fs.readFileSync('master-data/publishers/ecc-001.json','utf8'));
           assert(rows.length>=2500);
           const scooby=rows.filter(x=>x.catalogHeader==='¡Scooby-Doo! y Sus Amigos');
           assert.equal(scooby.length,10);
-          assert(scooby.every(x=>x.title&&x.title.includes('N.º')&&x.publicationDate!=='-1'));
+          assert(scooby.every(x=>typeof x.title==='string' && x.title.includes('N.º')));
           assert(!rows.some(x=>x.publicationDate==='-1'));
-          console.log('CLOUDFLARE_ECC_MASTER_RELEASE_VERIFIED',rows.length,scooby.length);
+          console.log('MI_COMICTECA_OFFICIAL_MAESTRO_ECC_VERIFIED',rows.length,scooby.length);
           NODE
-                then
-                  if grep -Fq 'sync-v2-manual-plan.js?v=20261112-compare1' /tmp/mc-index.html && \
-                     grep -Fq 'manual-sync-v2-button.js?v=20261113-private-hash1' /tmp/mc-index.html && \
-                     curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' "${BASE_URL}/sync-v2-manual-plan.js?v=20261112-compare1&release_probe=${GITHUB_SHA}" -o /tmp/mc-sync-v2-plan.js && \
-                     grep -Fq 'root.MCSyncV2ReadPlan=api' /tmp/mc-sync-v2-plan.js && \
-                     grep -Fq 'stats.safeToWrite=false' /tmp/mc-sync-v2-plan.js && \
-                     grep -Fq 'sync-v2-cover-inventory.js?v=20261113-private-hash1' /tmp/mc-index.html && \
-                     curl -fsSL --max-time 20 -H 'Cache-Control: no-cache' "${BASE_URL}/sync-v2-cover-inventory.js?v=20261113-private-hash1&release_probe=${GITHUB_SHA}" -o /tmp/mc-sync-v2-covers.js && \
-                     grep -Fq 'root.MCSyncV2CoverInventory=api' /tmp/mc-sync-v2-covers.js; then
-                    echo 'Cloudflare Worker is serving updated ECC Maestro and read-only Sync V2 manual plan.'
-                    exit 0
-                  fi
-                fi
-              fi
+              echo "VERIFIED: official domain serves exact Maestro/ECC bytes from ${GITHUB_SHA}"
+              exit 0
             fi
             sleep 20
           done
-          echo 'Cloudflare still not serving updated ECC Maestro assets.' >&2
+          echo 'FAIL: micomicteca.es does not serve exact Maestro/ECC bytes; do not treat release as validated' >&2
           exit 1

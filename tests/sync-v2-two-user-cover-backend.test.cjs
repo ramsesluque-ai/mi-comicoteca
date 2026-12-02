@@ -10,7 +10,13 @@ const session=uid=>({user:{id:uid},access_token:'token.'+uid});
 const cfg={url:'https://isolated.invalid',publishableKey:'fake'};
 const objects=new Map();let failNext=false;
 const fakeFetch=async(url,options)=>{
- const uid=options.headers.Authorization.replace('Bearer token.','');
+ const authorization=options.headers?.Authorization||'';
+ const uid=authorization.replace(/^Bearer token\./,'');
+ if(new URL(url).pathname==='/auth/v1/user'){
+  if(!uid)return {ok:false,status:401};
+  return {ok:true,status:200,json:async()=>({id:uid})};
+ }
+ if(!uid)return {ok:false,status:401};
  const path=new URL(url).pathname.split('/').slice(-2);
  const [owner,key]=path.map(decodeURIComponent);
  if(owner!==uid)return {ok:false,status:403};

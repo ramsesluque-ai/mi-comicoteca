@@ -115,6 +115,7 @@ function fake(){
  // A configured base URL ending in / must not create //storage paths (404 on some gateways).
  const trailing=fake();
  const trailingArgs={...args,cfg:{...cfg,url:cfg.url+'/'},key:'trailing-slash',fetchImpl:async(url,opts)=>{
+   if(url==='https://test.invalid/auth/v1/user')return identityFetch(url,opts);
    assert.equal(url,'https://test.invalid/storage/v1/object/user-covers/'+uid+'/trailing-slash');
    return trailing.fetchImpl(url,opts);
  }};
