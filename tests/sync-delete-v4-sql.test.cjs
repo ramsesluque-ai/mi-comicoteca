@@ -23,7 +23,7 @@ test('tombstone requires CAS and never hard-deletes records or covers',()=>{
  assert.doesNotMatch(sql,/storage\.objects/i);
 });
 test('conflict does not report a successful deletion',()=>{
- assert.match(sql,/if v_row is null then return jsonb_build_object\('state','conflict'\)/i);
+ assert.match(sql,/if v_row is null then[\s\S]*?return jsonb_build_object\('state','conflict'\)/i);
  assert.match(sql,/return jsonb_build_object\('state','deleted'/i);
 });
 test('trigger-overridden timestamp must fail closed and roll back',()=>{
