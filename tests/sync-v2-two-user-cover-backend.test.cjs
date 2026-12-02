@@ -13,7 +13,7 @@ const fakeFetch=async(url,options)=>{
  const authorization=options.headers?.Authorization||'';
  const bearerPrefix='Bearer token.';
  const uid=authorization.startsWith(bearerPrefix)?authorization.slice(bearerPrefix.length):'';
- const pathname=new URL(url).pathname.replace(/\\/+$/,'');
+ const pathname=new URL(url).pathname.replace(/\/+$/,'');
  if(pathname==='/auth/v1/user'){
   if(!uid)return {ok:false,status:401};
   return {ok:true,status:200,json:async()=>({id:uid})};
