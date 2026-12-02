@@ -34,7 +34,7 @@
   const cutoff=verified?.app_metadata?.mc_sync_v4_tombstones_since;
   // Old queued deletes are quarantined. Authorization is reversible and must
   // include an explicit server-owned rollout timestamp.
-  options.enableTombstones=approved===true&&verified?.app_metadata?.mc_sync_v4_tombstones===true&&typeof cutoff==='string'&&Number.isFinite(Date.parse(cutoff));
+  options.enableTombstones=approved===true&&verified?.app_metadata?.mc_sync_v4_tombstone_pilot_v2===true&&typeof cutoff==='string'&&Number.isFinite(Date.parse(cutoff));
   options.tombstoneNotBefore=options.enableTombstones?cutoff:null;
   return approved;
  }
@@ -266,9 +266,9 @@
    }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
   }
   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
-  return {version:'20261202-pilot-delete-fence1',pending:entries.length,items,status:{...STATE}};
+  return {version:'20261202-pilot-delete-fence2',pending:entries.length,items,status:{...STATE}};
  }
- const api={release:'20261202-pilot-delete-fence1',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ const api={release:'20261202-pilot-delete-fence2',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

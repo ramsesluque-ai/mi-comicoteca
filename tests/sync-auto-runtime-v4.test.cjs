@@ -701,16 +701,18 @@ test('runtime only passes tombstone capability after fresh account-scoped server
  const ctx={window:win,db:{},DBN:'comicteca-user-'+uid,MC_ACCOUNT_ID:uid,MC_IMPORT_TEST:false,fetch:async()=>({ok:true,json:async()=>verified}),console,Promise,Date,setTimeout,clearTimeout};
  vm.runInNewContext(source,ctx);const api=win.MCAutoSyncRuntimeV4;
  await api.uploadQueued();assert.deepEqual(flags,[false]);
- verified={id:uid,app_metadata:{mc_sync_v4_enabled:true},user_metadata:{mc_sync_v4_tombstones:true}};
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true},user_metadata:{mc_sync_v4_tombstone_pilot_v2:true}};
  await api.pull();assert.deepEqual(flags,[false,false]);
- verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true,mc_sync_v4_tombstones_since:'2026-12-02T10:00:00Z'}};
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstone_pilot_v2:true,mc_sync_v4_tombstones_since:'2026-12-02T10:00:00Z'}};
  await api.syncNow();assert.deepEqual(flags,[false,false,true]);
- verified={id:other,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true}};
+ verified={id:other,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstone_pilot_v2:true}};
  assert.equal((await api.uploadQueued()).paused,true);assert.deepEqual(flags,[false,false,true]);
- verified={id:uid,app_metadata:{mc_sync_v4_tombstones:true}};
+ verified={id:uid,app_metadata:{mc_sync_v4_tombstone_pilot_v2:true}};
  assert.equal((await api.uploadQueued()).paused,true);assert.deepEqual(flags,[false,false,true]);
- verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true}};
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstone_pilot_v2:true}};
  await api.uploadQueued();assert.deepEqual(flags,[false,false,true,false]);
- verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true,mc_sync_v4_tombstones_since:'invalid'}};
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstone_pilot_v2:true,mc_sync_v4_tombstones_since:'invalid'}};
  await api.uploadQueued();assert.deepEqual(flags,[false,false,true,false,false]);
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true,mc_sync_v4_tombstones_since:'2026-12-02T10:00:00Z'}};
+ await api.uploadQueued();assert.deepEqual(flags,[false,false,true,false,false,false]); // old cached-client flag must never be granted
 });
