@@ -716,3 +716,33 @@ test('runtime only passes tombstone capability after fresh account-scoped server
  verified={id:uid,app_metadata:{mc_sync_v4_enabled:true,mc_sync_v4_tombstones:true,mc_sync_v4_tombstones_since:'2026-12-02T10:00:00Z'}};
  await api.uploadQueued();assert.deepEqual(flags,[false,false,true,false,false,false]); // old cached-client flag must never be granted
 });
+
+test('new eligible members enroll automatically using only their fresh protected profile',async()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../sync-auto-runtime-v4.js'),'utf8');
+ const uid='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+ let verified={id:uid,app_metadata:{}},rows=[{id:uid,role:'user',membership_active:false,membership_valid_until:null}],calls=[],profiles=0;
+ const win={MI_COMICOTECA_CLOUD:{url:'https://example.supabase.co',publishableKey:'pk'},CommercialBilling:{currentUser:async()=>({id:uid})},localStorage:{getItem:()=>JSON.stringify({user:{id:uid},access_token:'token'})},MCAutoCoversV4:{},MCAutoSyncV4:{uploadQueued:async o=>{calls.push(o);return {pending:0,conflicts:[]}}},dispatchEvent:()=>{}};
+ const ctx={window:win,db:{},DBN:'comicteca-user-'+uid,MC_ACCOUNT_ID:uid,MC_IMPORT_TEST:false,fetch:async(url,opts)=>{
+  assert.equal(opts.headers.Authorization,'Bearer token');
+  if(url.endsWith('/auth/v1/user'))return {ok:true,json:async()=>verified};
+  profiles++;assert.ok(url.includes('profiles?id=eq.'+uid));
+  return {ok:true,json:async()=>rows};
+ },console,Promise,Date,setTimeout,clearTimeout};
+ vm.runInNewContext(source,ctx);const api=win.MCAutoSyncRuntimeV4;
+ assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,0);
+ rows=[{id:other,role:'admin',membership_active:true,membership_valid_until:null}];
+ assert.equal((await api.uploadQueued()).paused,true);
+ rows=[{id:uid,role:'user',membership_active:true,membership_valid_until:'2000-01-01T00:00:00Z'}];
+ assert.equal((await api.uploadQueued()).paused,true);
+ rows=[{id:uid,role:'user',membership_active:true,membership_valid_until:'not-a-date'}];
+ assert.equal((await api.uploadQueued()).paused,true);
+ rows=[{id:uid,role:'user',membership_active:true,membership_valid_until:null}];
+ await api.uploadQueued();assert.equal(calls.length,1);assert.equal(calls[0].requireVerifiedIntent,true);assert.equal(calls[0].enableTombstones,true);assert.equal(calls[0].tombstoneNotBefore,'2026-12-02T18:37:02.568Z');
+ verified={id:uid,app_metadata:{mc_sync_v4_disabled:true}};const count=profiles;
+ assert.equal((await api.uploadQueued()).paused,true);assert.equal(profiles,count);
+ verified={id:uid,app_metadata:{mc_sync_v4_enabled:false}};
+ assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,1);
+ verified={id:uid,app_metadata:{mc_sync_v4_tombstone_pilot_v2:false}};
+ await api.uploadQueued();assert.equal(calls.length,2);assert.equal(calls[1].enableTombstones,false);
+ rows=[];assert.equal((await api.uploadQueued()).paused,true);assert.equal(calls.length,2);
+});

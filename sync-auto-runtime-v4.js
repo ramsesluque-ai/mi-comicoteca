@@ -4,7 +4,12 @@
  * The client stays entirely local while gated; no cloud writes are attempted.
  */
 (function(root){
- const RELEASE_APPROVED=false; // Flip only after verified E2E; never from localStorage/query params.
+ const RELEASE_APPROVED=false; // Never bypass verified account authorization.
+ // The owner accepted the pilot's live two-device flow on 2026-12-02.
+ // Fresh membership from the protected profiles table authorizes new customers.
+ // Existing explicit server revocation remains authoritative.
+ const MEMBER_ENROLLMENT_APPROVED=true;
+ const MEMBER_ENROLLMENT_SINCE='2026-12-02T18:37:02.568Z';
  // Pilot remains fail-closed: only the designated UID and a fresh server-side
  // app_metadata flag can authorize this runtime. Global release stays gated.
  const PILOT_UID='f7847aa2-1243-4d04-87a8-18b41e2a1aa6';
@@ -26,17 +31,35 @@
   // Fail closed for writes, but keep retrying authorization on the same account.
   if(!response.ok){if(response.status>=500||[408,425,429].includes(response.status))throw Error('Autorización HTTP '+response.status);return false}
   const verified=await response.json();
-  const approved=verified?.id===options.uid&&
-   (verified?.app_metadata?.mc_sync_v4_enabled===true||(options.uid===PILOT_UID&&verified?.app_metadata?.mc_sync_v4_pilot===true))&&
-   MC_ACCOUNT_ID===options.uid&&DBN===options.dbName&&db===options.database;
-  // Separate server-owned opt-in for the already tested CAS deletion path.
-  // No existing account is enabled by this code change; no browser flag can authorize it.
-  const cutoff=verified?.app_metadata?.mc_sync_v4_tombstones_since;
-  // Old queued deletes are quarantined. Authorization is reversible and must
-  // include an explicit server-owned rollout timestamp.
-  options.enableTombstones=approved===true&&verified?.app_metadata?.mc_sync_v4_tombstone_pilot_v2===true&&typeof cutoff==='string'&&Number.isFinite(Date.parse(cutoff));
+  const sameAccount=()=>MC_ACCOUNT_ID===options.uid&&DBN===options.dbName&&db===options.database;
+  if(verified?.id!==options.uid||!sameAccount())return false;
+  const claims=verified.app_metadata||{};
+  if(claims.mc_sync_v4_enabled===false||claims.mc_sync_v4_disabled===true||
+     (options.uid===PILOT_UID&&claims.mc_sync_v4_pilot===false))return false;
+  let approved=claims.mc_sync_v4_enabled===true||(options.uid===PILOT_UID&&claims.mc_sync_v4_pilot===true);
+  let enrolled=false;
+  // No membership writes, billing changes, or privileged key in the browser.
+  // RLS protects the profile and all data endpoints independently of this gate.
+  if(!approved&&MEMBER_ENROLLMENT_APPROVED){
+   const profileResponse=await fetch(options.cfg.url.replace(/\/+$/,'')+'/rest/v1/profiles?id=eq.'+encodeURIComponent(options.uid)+'&select=id,role,membership_active,membership_valid_until',
+    {headers:{apikey:options.cfg.publishableKey,Authorization:'Bearer '+session.access_token,Accept:'application/json'},cache:'no-store'});
+   if(!profileResponse.ok){
+    if(profileResponse.status>=500||[408,425,429].includes(profileResponse.status))throw Error('Membresía HTTP '+profileResponse.status);
+    return false;
+   }
+   const rows=await profileResponse.json();
+   if(!sameAccount()||!Array.isArray(rows)||rows.length!==1||rows[0].id!==options.uid)return false;
+   const profile=rows[0],expiry=profile.membership_valid_until;
+   enrolled=profile.role==='admin'||(profile.membership_active===true&&(expiry===null||(typeof expiry==='string'&&Number.isFinite(Date.parse(expiry))&&Date.parse(expiry)>Date.now())));
+   approved=enrolled;
+  }
+  if(!approved||!sameAccount())return false;
+  // Existing accounts retain their exact server cutoff; new customers use the
+  // rollout fence. Explicit opt-out is honored. No old cached-client flag.
+  const cutoff=claims.mc_sync_v4_tombstones_since??(enrolled?MEMBER_ENROLLMENT_SINCE:null);
+  options.enableTombstones=claims.mc_sync_v4_tombstone_pilot_v2!==false&&(claims.mc_sync_v4_tombstone_pilot_v2===true||enrolled)&&typeof cutoff==='string'&&Number.isFinite(Date.parse(cutoff));
   options.tombstoneNotBefore=options.enableTombstones?cutoff:null;
-  return approved;
+  return true;
  }
  const STATE={enabled:RELEASE_APPROVED,running:false,scheduled:false,lastError:null,lastSuccessful:null,
   lastUploads:0,lastDownloads:0,lastConflicts:0,pending:null};
@@ -266,9 +289,9 @@
    }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
   }
   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
-  return {version:'20261202-pilot-delete-fence2',pending:entries.length,items,status:{...STATE}};
+  return {version:'20261202-member-enrollment1',pending:entries.length,items,status:{...STATE}};
  }
- const api={release:'20261202-pilot-delete-fence2',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ const api={release:'20261202-member-enrollment1',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
