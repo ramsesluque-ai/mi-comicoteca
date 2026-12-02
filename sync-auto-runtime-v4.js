@@ -12,6 +12,7 @@
  function candidate(){return RELEASE_APPROVED||(typeof MC_ACCOUNT_ID==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(MC_ACCOUNT_ID)&&!(typeof MC_IMPORT_TEST==='boolean'&&MC_IMPORT_TEST));}
  async function authorize(options){
   options.enableTombstones=false;
+  options.tombstoneNotBefore=null;
   if(RELEASE_APPROVED)return true;
   const who=await root.CommercialBilling?.currentUser?.();
   if(who?.id!==options.uid)return false;
@@ -30,7 +31,11 @@
    MC_ACCOUNT_ID===options.uid&&DBN===options.dbName&&db===options.database;
   // Separate server-owned opt-in for the already tested CAS deletion path.
   // No existing account is enabled by this code change; no browser flag can authorize it.
-  options.enableTombstones=approved===true&&verified?.app_metadata?.mc_sync_v4_tombstones===true;
+  const cutoff=verified?.app_metadata?.mc_sync_v4_tombstones_since;
+  // Old queued deletes are quarantined. Authorization is reversible and must
+  // include an explicit server-owned rollout timestamp.
+  options.enableTombstones=approved===true&&verified?.app_metadata?.mc_sync_v4_tombstones===true&&typeof cutoff==='string'&&Number.isFinite(Date.parse(cutoff));
+  options.tombstoneNotBefore=options.enableTombstones?cutoff:null;
   return approved;
  }
  const STATE={enabled:RELEASE_APPROVED,running:false,scheduled:false,lastError:null,lastSuccessful:null,
@@ -261,9 +266,9 @@
    }catch(error){items.push({id:entry.id,action:'error',reason:String(error.message||error)})}
   }
   if(!sameTimerAccount(identity))throw Error('Cambio de cuenta');
-  return {version:'20261202-tombstone-gate1',pending:entries.length,items,status:{...STATE}};
+  return {version:'20261202-pilot-delete-fence1',pending:entries.length,items,status:{...STATE}};
  }
- const api={release:'20261202-tombstone-gate1',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
+ const api={release:'20261202-pilot-delete-fence1',inspectPending,get enabled(){return candidate()&&STATE.enabled},syncNow:()=>work('both'),pull:()=>work('pull'),uploadQueued:()=>work('push'),
   getStatus:()=>({...STATE})};
  root.MCAutoSyncRuntimeV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;

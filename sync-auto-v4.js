@@ -105,11 +105,19 @@
  // and a common ancestor matching the authenticated server row. This planner
  // has no side effects. The CAS RPC is deployed; cloud tombstone writes stay
  // opt-in (enableTombstones=false by default) until live two-user RLS/E2E passes.
- function planDelete({entry,local,remote,baseline,uid}){
+ function planDelete({entry,local,remote,baseline,uid,tombstoneNotBefore=null}){
   if(!entry||entry.uid!==uid||!['delete','remove'].includes(entry.op)||local)
    return {action:'conflict',reason:'baja-local-no-verificada'};
   if(!remote||String(remote.record?.id)!==String(entry.id)||!Number.isFinite(Date.parse(remote.version)))
    return {action:'conflict',reason:'baja-central-no-verificada'};
+  // Production acceptance is limited to explicit new deletions of records
+  // with an acknowledged version after the server-authorized rollout fence.
+  // Old outbox entries never become writes merely by enabling the pilot.
+  if(tombstoneNotBefore!==null){
+   const cutoff=Date.parse(tombstoneNotBefore),created=Date.parse(entry.createdAt),deleted=Date.parse(entry.deletedAt),baseVersion=Date.parse(baseline?.version);
+   if(!Number.isFinite(cutoff)||!Number.isFinite(created)||!Number.isFinite(deleted)||!Number.isFinite(baseVersion)||created<cutoff||deleted<cutoff||baseVersion<cutoff||baseline?.uid!==uid||!entry.deletedRecord||json(entry.deletedRecord)!==json(baseline.record)||(!remote.deleted&&baseline.version!==remote.version))
+    return {action:'conflict',reason:'baja-anterior-al-piloto-o-sin-confirmacion'};
+  }
   const ancestor=baseline?.uid===uid?baseline.record:entry.preEditRecord;
   if(!ancestor||String(ancestor.id)!==String(entry.id)||json(ancestor)!==json(remote.record))
    return {action:'conflict',reason:'baja-con-cambio-concurrente-o-sin-base'};
@@ -360,7 +368,7 @@
   if(!state||state.uid!==uid){state={uid,seq:0,failures:new Map()};attemptsByDb.set(database,state)}
   return state;
  }
- async function uploadQueued({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{},limit=MAX_UPLOADS,requireVerifiedIntent=false,enableTombstones=false}){
+ async function uploadQueued({database,dbName,uid,cfg,fetcher=fetch,coverTransport,onProgress=()=>{},limit=MAX_UPLOADS,requireVerifiedIntent=false,enableTombstones=false,tombstoneNotBefore=null}){
   validateIdentity({database,dbName,uid});
   const session=await freshSession(uid);
   await engine().verifySession({session,cfg,fetcher});
@@ -381,7 +389,7 @@
    try{
     const remote=await lookup({uid,session,cfg,id:entry.id,fetcher});
     if(enableTombstones&&['delete','remove'].includes(entry.op)){
-     const plan=planDelete({entry,local,remote,baseline,uid});
+     const plan=planDelete({entry,local,remote,baseline,uid,tombstoneNotBefore});
      if(plan.action==='conflict'){stats.conflicts.push({id:entry.id,reason:plan.reason});continue}
      const latest=await txOne(database,'sync_outbox',entry.id),live=await txOne(database,'comics',entry.id);
      if(live||latest?.rev!==entry.rev||latest?.uid!==uid){stats.conflicts.push({id:entry.id,reason:'baja-modificada-durante-envio'});continue}

@@ -563,3 +563,19 @@ test('remote tombstone never removes a concurrent local edit or unverified legac
  assert.equal(sync.planRemoteDelete({local:comic,remote,baseline,pending:true,uid:UID}).action,'defer');
  assert.equal(sync.planRemoteDelete({local:comic,remote,baseline,uid:OTHER}).action,'conflict');
 });
+
+test('pilot deletion fence preserves historical queued intents and requires confirmed new baseline',async()=>{
+ const comic={id:'c_pilot_fence',title:'Synthetic only'},cutoff='2026-12-02T10:00:00Z';
+ const version='2026-12-02T10:01:00Z',remote={record:comic,version};
+ const baseline={uid:UID,record:comic,version};
+ const entry={id:comic.id,uid:UID,rev:'d',op:'delete',deletedRecord:comic,preEditRecord:comic,createdAt:'2026-12-02T10:02:00Z',deletedAt:'2026-12-02T10:02:00Z'};
+ const decide=(overrides={})=>sync.planDelete({entry,local:null,remote,baseline,uid:UID,tombstoneNotBefore:cutoff,...overrides});
+ assert.equal(decide().action,'tombstone');
+ assert.equal(decide({entry:{...entry,createdAt:'2026-12-01T10:00:00Z'}}).action,'conflict');
+ assert.equal(decide({entry:{...entry,deletedAt:undefined}}).action,'conflict');
+ assert.equal(decide({baseline:null}).action,'conflict');
+ assert.equal(decide({baseline:{...baseline,version:'2026-12-01T10:00:00Z'}}).action,'conflict');
+ assert.equal(decide({remote:{...remote,version:'2026-12-02T10:03:00Z'}}).action,'conflict');
+ assert.equal(decide({entry:{...entry,deletedRecord:{...comic,title:'unsent local edit'}}}).action,'conflict');
+ assert.equal(decide({remote:{...remote,version:'2026-12-02T10:03:00Z',deleted:true}}).action,'ack-delete');
+});
