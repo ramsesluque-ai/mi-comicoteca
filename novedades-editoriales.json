@@ -1367,6 +1367,24 @@
       "coverUrl": null,
       "status": "anunciado",
       "archivedFromNovedades": true
+    },
+    {
+      "id": "n26-dec-panini-candy",
+      "publisher": "Panini Comics",
+      "title": "Candy, el libro de ilustraciones de Sasaki y Miyano",
+      "series": "Sasaki y Miyano",
+      "issueNr": "",
+      "stage": "Libro de ilustraciones",
+      "releaseMonth": "2026-12",
+      "publicationDate": null,
+      "sourceUrl": "https://www.panini.es/shp_esp_es/blog/panini-manga-licencia-candy-el-libro-de-ilustraciones-de-sasaki-y-miyano/",
+      "authors": "Shou Harusono",
+      "isbn": null,
+      "pages": null,
+      "price": null,
+      "coverUrl": null,
+      "status": "anunciado",
+      "archivedFromNovedades": true
     }
   ]
 }
