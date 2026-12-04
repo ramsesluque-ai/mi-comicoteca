@@ -579,3 +579,21 @@ test('pilot deletion fence preserves historical queued intents and requires conf
  assert.equal(decide({entry:{...entry,deletedRecord:{...comic,title:'unsent local edit'}}}).action,'conflict');
  assert.equal(decide({remote:{...remote,version:'2026-12-02T10:03:00Z',deleted:true}}).action,'ack-delete');
 });
+
+test('a confirmed removal reaches the phone before an unrelated private image downloads',async()=>{
+ const server=backend(),phone=new MemoryDb();
+ session(UID,'token-primary');
+ const original={id:'z',title:'Private comic',coverKey:'old'};
+ const removed={...original,coverKey:'',coverRejectedAt:'2026-12-04T20:00:00Z'};
+ const version='2026-12-04T20:00:00Z';
+ phone.stores.comics.set('z',original);
+ phone.stores.sync_baseline.set('z',{uid:UID,id:'z',record:original,version:'2026-12-01T10:00:00Z'});
+ for(const record of [{id:'a',coverKey:'other'},removed]){
+  const key='comics:'+record.id;
+  server.maps.get(UID).set(key,{local_id:key,user_id:UID,metadata:{kind:'comics',record},updated_at:version});
+ }
+ let observed;
+ const download=async()=>{observed=phone.stores.comics.get('z').coverKey;return {verified:true,sha256:'a'.repeat(64)}};
+ await sync.pull({database:phone,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:{download}});
+ assert.equal(observed,'');
+});

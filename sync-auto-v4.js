@@ -513,8 +513,28 @@
   const baseById=new Map(baselines.filter(x=>x.uid===uid).map(x=>[String(x.id),x]));
   const dirty=new Set(queued.filter(x=>x.uid===uid).map(x=>String(x.id)));
   const updates=[],conflicts=[],recoveredCoverKeys=new Set();
+  // Apply confirmed cover removals before waiting on unrelated private binaries.
+  const early=new Set(),skipped=[];
+  const removals=[];
+  for(const r of remote){
+   if(r.deleted||r.record.coverKey||r.record.coverUrl||!r.record.coverRejectedAt)continue;
+   const id=String(r.record.id),original=localById.get(id);
+   if(!original||!(original.coverKey||original.coverUrl))continue;
+   const decision=decidePull({local:original,remote:r,baseline:baseById.get(id),pending:dirty.has(id)});
+   if(decision.action!=='download')continue;
+   removals.push({id,type:'download',original,record:r.record,version:r.version});
+   early.add(id);
+  }
+  let downloaded=0;
+  if(removals.length){
+   await engine().verifySession({session,cfg,fetcher});
+   for(let i=0;i<removals.length;i+=200)
+    downloaded+=await commitLocal(database,{updates:removals.slice(i,i+200),uid,skipped});
+   if(downloaded)root.dispatchEvent?.(new CustomEvent('mc-catalog-cloud-merged',{detail:{added:downloaded}}));
+  }
   for(const r of remote){
    const id=String(r.record.id);
+   if(early.has(id))continue;
    const original=localById.get(id);
    if(r.deleted){
     if(!enableTombstones){conflicts.push({id,reason:'baja-central-pendiente-de-revision'});continue}
@@ -542,12 +562,11 @@
   await engine().verifySession({session,cfg,fetcher});
   // Commit in bounded transactions. No local records are overwritten if the
   // outbox changed while the authenticated remote snapshot was being read.
-  let downloaded=0;const skipped=[];
   for(let i=0;i<updates.length;i+=200){
    downloaded+=await commitLocal(database,{updates:updates.slice(i,i+200),uid,skipped});
    onProgress({stage:'download',processed:Math.min(i+200,updates.length),total:updates.length,downloaded});
   }
-  return {cloud:remote.length,downloaded,conflicts:conflicts.concat(skipped),unchanged:updates.length-downloaded-skipped.length,recoveredCoverKeys:[...recoveredCoverKeys],retryablePending:conflicts.filter(x=>retryableReason(x.reason)).length+skipped.length};
+  return {cloud:remote.length,downloaded,conflicts:conflicts.concat(skipped),unchanged:updates.length+removals.length-downloaded-skipped.length,recoveredCoverKeys:[...recoveredCoverKeys],retryablePending:conflicts.filter(x=>retryableReason(x.reason)).length+skipped.length};
  }
  // A global in-flight promise must never be shared across accounts or databases.
  // Reject concurrent cross-account runs rather than returning another user's result.
