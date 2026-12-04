@@ -70,9 +70,7 @@
    key=String(comic.id).replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,110)+'-'+sha;
   }
   await cachePut(key,blob);
-  const current=await getStore('comics',comic.id);
-  if(!current)throw Error('La ficha ya no existe en el catálogo personal');
-  const updated={...current,coverKey:key,coverSourceUrl:sourceUrl,coverUrl:'',coverSyncPending:true,coverRejectedSourceUrl:'',coverRejectedAt:''};
+  const updated={...comic,coverKey:key,coverSourceUrl:sourceUrl,coverUrl:'',coverSyncPending:true,coverRejectedSourceUrl:'',coverRejectedAt:''};
   // A replacement cover must never inherit the preceding image's checksum or ACK.
   updated.coverSha256=sha;updated.coverSyncedAt='';
   await putStore('comics',updated);return updated
