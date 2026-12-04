@@ -40,11 +40,11 @@
   }
   async function attach(x,c){if(c.source==='asociada')return CoverVault.attach(x,c.data.coverUrl);if(typeof mcSEAttachCover==='function')return mcSEAttachCover(x,c);return CoverVault.attach(x,c.data.coverUrl)}
 
-  function progressText(s){return `Revisadas ${s.checked}/${s.total} · guardadas ${s.saved} · sin coincidencia segura ${s.skipped} · incidencias ${s.errors}${stopRequested?' · deteniendo…':''}`}
+  function progressText(s){return `Revisadas ${s.checked}/${s.total} · guardadas en este dispositivo ${s.saved} · sin coincidencia segura ${s.skipped} · incidencias ${s.errors}${stopRequested?' · deteniendo…':''}`}
   function paint(s){lastProgress=progressText(s);const e=document.getElementById('mcAutoCoverProgress');if(e)e.textContent=lastProgress}
   function updateSelectedCount(){const e=document.getElementById('mcSelectedCount');if(e)e.textContent=`${selected.size.toLocaleString('es-ES')} seleccionadas`}
 
-  window.coversView=async function(){return head('Portadas','Filtra por colección, selecciona las fichas que quieras y completa únicamente ese bloque.')+`<div class="notice oknotice"><b>Trabajo por colecciones</b><div class="small muted">Editorial → Serie/Cabecera → Volumen/Etapa → Año. Después selecciona la página o todas las fichas filtradas y completa solo ese bloque.</div></div><div class="panel"><div id="mcCoverControls"></div><div id="coversbody"></div></div>`};
+  window.coversView=async function(){return head('Portadas','Filtra por colección, selecciona las fichas que quieras y completa únicamente ese bloque.')+`<div class="notice oknotice"><b>Trabajo por colecciones</b><div class="small muted">Editorial → Serie/Cabecera → Volumen/Etapa → Año. Puedes seleccionar hasta 500 fichas y procesar hasta 250 por tanda. Las restantes siguen seleccionadas. El guardado local no confirma todavía la sincronización con otros dispositivos.</div></div><div class="panel"><div id="mcCoverControls"></div><div id="coversbody"></div></div>`};
 
   window.renderCovers=async function(){
     const all=(await allStore('comics')).slice().sort(mcSortRecord),filtered=filterCore(all),own=all.filter(x=>x.coverKey).length,external=all.filter(x=>!x.coverKey&&hasExternal(x)).length,missing=all.length-own-external;
@@ -67,7 +67,7 @@
       <button class="btn" ${running?'disabled':''} onclick="AutoCover.selectFiltered()">Seleccionar todas las filtradas (${filtered.filter(x=>!x.coverKey).length.toLocaleString('es-ES')})</button>
       <button class="btn" ${running?'disabled':''} onclick="AutoCover.clearSelection()">Deseleccionar</button>
       <span id="mcSelectedCount" class="small muted">${selected.size.toLocaleString('es-ES')} seleccionadas</span>
-      <button class="btn primary" ${running||!selected.size?'disabled':''} onclick="AutoCover.runSelected()">Completar portadas seleccionadas</button>
+      <button class="btn primary" ${running||!selected.size?'disabled':''} onclick="AutoCover.runSelected()">Completar portadas seleccionadas (hasta ${MAX_RUN} por tanda)</button>
       ${running?'<button class="btn" onclick="AutoCover.stop()">Detener</button>':''}
       <span id="mcAutoCoverProgress" class="small muted">${escOpt(lastProgress)}</span>
     </div>`;
@@ -90,7 +90,7 @@
       }
       window.CloudSync?.schedule?.();
       const remain=selected.size;lastProgress=`${progressText(s)}${remain?` · quedan ${remain.toLocaleString('es-ES')} seleccionadas`:''}`;
-      toast(stopRequested?'Proceso detenido':`Lote terminado: ${s.saved} portadas guardadas`);
+      toast(stopRequested?'Proceso detenido':`Lote terminado: ${s.saved} portadas guardadas en este dispositivo. Sincronización pendiente de confirmación.`);
     }finally{running=false;stopRequested=false;await renderCovers()}
   }
 
