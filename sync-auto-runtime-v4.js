@@ -82,11 +82,12 @@
    ? sent.unattempted>0||Number(sent.retryablePending)>0
    : !errors.length||retryable;
   if(!canProgress)return;
-  // A pending outbox with no reported conflict is not proof of progress.
-  // Avoid hammering the API every 1.5 seconds if the transport repeatedly
-  // returns pending records without acknowledging any of them.
+  // Drain bounded batches promptly while revisions are making progress.
+  // Back off when the queue stays pending without a confirmed change.
+  const progressed=sent.uploaded>0||sent.acknowledged>0||sent.prepared>0;
+  if(progressed)retryMs=5000;
   const delay=retryMs;
-  retryMs=Math.min(retryMs*2,300000);
+  if(!progressed)retryMs=Math.min(retryMs*2,300000);
   pendingRetryMode=retryMode;
   const identity=timerIdentity();
   timer=setTimeout(()=>{

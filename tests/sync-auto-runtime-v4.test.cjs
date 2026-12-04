@@ -92,7 +92,7 @@ test('production release gate blocks sync on startup, save and network reconnect
  assert.equal(win.MCAutoSyncRuntimeV4?.enabled,false);
 });
 
-test('transient upload failures retry with exponential backoff, but CAS conflicts do not loop',async()=>{
+test('successful bulk batches reset upload backoff, and CAS conflicts do not loop',async()=>{
  const source=fs.readFileSync(path.resolve(__dirname,'../sync-auto-runtime-v4.js'),'utf8');
  assert.match(source,/const RELEASE_APPROVED=false/);
  const enabled=source.replace('const RELEASE_APPROVED=false','const RELEASE_APPROVED=true');
@@ -107,7 +107,8 @@ test('transient upload failures retry with exponential backoff, but CAS conflict
    pull:async()=>({downloaded:0,conflicts:[]}),
    uploadQueued:async()=>{
     uploads++;
-    if(uploads<=2)return {pending:1,uploaded:0,conflicts:[{reason:'HTTP 503'}]};
+    if(uploads<=2)return {pending:100,uploaded:0,conflicts:[{reason:'HTTP 503'}]};
+    if(uploads<=4)return {pending:100-(uploads-2)*40,uploaded:40,conflicts:[]};
     return {pending:1,uploaded:0,conflicts:[{reason:'CAS version conflict'}]};
    }
   },
@@ -125,7 +126,7 @@ test('transient upload failures retry with exponential backoff, but CAS conflict
  assert.equal([...timers.values()].filter(t=>t.ms===100).length,1);
  for(const [id,t] of timers)if(t.ms===100)timers.delete(id);
  await win.MCAutoSyncRuntimeV4.uploadQueued();
- for(const delay of [5000,10000]){
+ for(const delay of [5000,10000,5000,5000]){
   assert.equal(timers.size,1,'a transient failure schedules exactly one retry');
   const entry=[...timers.entries()][0];
   assert.equal(entry[1].ms,delay);
@@ -133,7 +134,7 @@ test('transient upload failures retry with exponential backoff, but CAS conflict
   entry[1].fn();
   for(let i=0;i<12;i++)await Promise.resolve();
  }
- assert.equal(uploads,3);
+ assert.equal(uploads,5);
  assert.equal(timers.size,0,'CAS conflicts must not trigger a busy retry loop');
  assert.equal(win.MCAutoSyncRuntimeV4.getStatus().lastConflicts,1);
 });
