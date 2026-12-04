@@ -137,11 +137,14 @@
   if(base.id!==local.id||cloud.id!==local.id||prior.id!==local.id||prior.deleted)return null;
   const fields=new Set([...Object.keys(base),...Object.keys(prior),...Object.keys(local),...Object.keys(cloud)]);
   const value=(row,key)=>Object.hasOwn(row,key)?json(row[key]):undefined;
+  const coverFields=[...fields].filter(key=>/^cover/i.test(key));
+  const unchangedLocalCover=cloud.coverRejectedAt&&!cloud.coverKey&&!cloud.coverUrl&&
+   coverFields.every(key=>value(local,key)===value(base,key)&&value(prior,key)===value(base,key));
   const result={...cloud};
   for(const key of fields){
    const b=value(base,key),p=value(prior,key),l=value(local,key),c=value(cloud,key);
    if(l===c)continue;
-   if(/^cover/i.test(key))return null;
+   if(/^cover/i.test(key)){if(unchangedLocalCover)continue;return null}
    // An explicit edit back to the old baseline value is still an edit.
    // Preserve the first pre-edit snapshot; never mistake that reversal
    // for an unchanged field when a device has a stale baseline.
@@ -322,7 +325,7 @@
 
  // Preserve the exact user's edited record and revision while an external image
  // is converted to a private binary. Remote record remains untouched here.
- function stagePreparedCover(database,{uid,original,expectedRev,updated,remoteBaseline=null}){
+ function stagePreparedCover(database,{uid,original,expectedRev,updated,remoteBaseline=null,preserveIntent=false}){
   return new Promise((resolve,reject)=>{
    try{
     const tx=database.transaction(['comics','sync_outbox','sync_baseline','settings'],'readwrite');
@@ -337,8 +340,12 @@
       }
       history(tx,{uid,id:updated.id,before:live,after:updated,operation:'prepare'});
       comics.put(updated);
-      outbox.put({id:updated.id,uid,
-        rev:'cover-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),
+      const rev='cover-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+      if(preserveIntent){
+       if(!['save','import'].includes(queued.op??'save')||remoteBaseline||
+          (queued.desiredRecord&&json(queued.desiredRecord)!==json(original))){abort();return}
+       outbox.put({...queued,rev,...(queued.desiredRecord?{desiredRecord:updated}:{})});
+      }else outbox.put({id:updated.id,uid,rev,
         op:'save',desiredRecord:updated,createdAt:new Date().toISOString(),...(queued.preEditRecord?{preEditRecord:queued.preEditRecord}:{})});
       if(remoteBaseline){
        base.put({id:updated.id,uid,record:remoteBaseline.record,

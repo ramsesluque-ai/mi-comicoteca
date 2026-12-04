@@ -253,11 +253,13 @@
   heading.textContent='Comprobar portada';
   report.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
   retry.textContent='Comprobar de nuevo';close.textContent='Cerrar';
-  dialog.append(heading,report,retry,close);doc.body.append(dialog);
+  const apply=doc.createElement('button');
+  apply.textContent='Aplicar la retirada de la portada';apply.hidden=true;
+  dialog.append(heading,report,apply,retry,close);doc.body.append(dialog);
   close.onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
-  async function check(){
-   retry.disabled=true;report.textContent='Consultando esta ficha…';
+  async function check(applyRemoval=false){
+   apply.hidden=true;retry.disabled=true;report.textContent='Consultando esta ficha…';
    try{
     const options=context(),identity=timerIdentity();
     if(!await authorize(options))throw Error('Esta sesión no tiene la sincronización activa.');
@@ -274,6 +276,18 @@
     ]);
     if(!sameTimerAccount(identity))throw Error('La cuenta ha cambiado. Vuelve a comprobar.');
     const baseline=base?.uid===uid?base:null,pending=entry?.uid===uid;
+    const canApply=pending&&['save','import'].includes(entry.op??'save')&&local&&!local.deleted&&
+     (local.coverKey||local.coverUrl)&&remote&&!remote.deleted&&remote.record.coverRejectedAt&&
+     !remote.record.coverKey&&!remote.record.coverUrl;
+    if(applyRemoval===true&&canApply){
+     const updated={...local};
+     for(const key of ['coverKey','coverUrl','coverUrls','coverSourceUrl','coverSyncPending','coverRemotePending','coverSyncedAt','coverSha256','coverRejectedAt','coverRejectedSourceUrl']){
+      if(Object.hasOwn(remote.record,key))updated[key]=remote.record[key];else delete updated[key];
+     }
+     await engine.stagePreparedCover(database,{uid,original:local,expectedRev:entry.rev,updated,preserveIntent:true});
+     return await check();
+    }
+    apply.hidden=!canApply;
     const plan=engine.decidePull({local,remote,baseline,pending});
     const label=row=>!row?'ficha ausente':row.coverKey||row.coverUrl?'con portada':'sin portada';
     report.textContent=['En este navegador: '+label(local),'En la nube: '+label(remote?.record),
@@ -283,7 +297,7 @@
    }catch(error){report.textContent=String(error.message||error)}
    finally{retry.disabled=false}
   }
-  retry.onclick=check;dialog.showModal();check();
+  apply.onclick=()=>check(true);retry.onclick=()=>check();dialog.showModal();check();
  }
  function begin(){
   coverDiagnostic();

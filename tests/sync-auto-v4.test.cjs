@@ -172,3 +172,12 @@ test('remote regression cannot overwrite local data even when local matches base
  }
  assert.equal(engine.decidePull({local:current,remote:remote({...current,notes:'new'},'2026-12-02T07:00:00Z'),baseline:base,pending:false}).action,'download');
 });
+
+test('cloud cover removal merges with pending notes, but a pending replacement stays conflicted',()=>{
+ const original={...A,coverKey:'old'};
+ const local={...original,notes:'mobile note'};
+ const cloud={...original,coverKey:'',coverRejectedAt:'2026-12-04T20:00:00Z'};
+ const decide=record=>engine.decideQueuedPush({entry:{id:A.id,op:'save',desiredRecord:record,preEditRecord:original},local:record,remote:remote(cloud),baseline:{...baseline,record:original},requireVerifiedIntent:true});
+ assert.deepEqual(decide(local).record,{...cloud,notes:'mobile note'});
+ assert.equal(decide({...local,coverKey:'my-new-cover'}).action,'conflict');
+});
