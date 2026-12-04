@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-03",
+  "updatedAt": "2026-12-02",
   "policy": "Selección documentada con enlaces a editoriales. Portadas solo con derechos documentados mediante coverRights {approved:true,basis,evidenceUrl} y coverUrl HTTPS; no se alojan copias de terceros por defecto.",
   "publishers": [
     {
@@ -64,8 +64,7 @@
       "price": null,
       "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-noviembre26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-002",
@@ -81,8 +80,7 @@
       "price": null,
       "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-noviembre26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-003",
@@ -98,8 +96,7 @@
       "price": null,
       "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-noviembre26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-004",
@@ -123,8 +120,7 @@
       "collection": "Sillón Orejero",
       "writer": "Guy Delisle",
       "originalAuthor": "Jean Echenoz",
-      "translator": "Carlos Mayor",
-      "archivedFromNovedades": true
+      "translator": "Carlos Mayor"
     },
     {
       "id": "n26-008",
@@ -140,8 +136,7 @@
       "price": 34.95,
       "sourceUrl": "https://dolmeneditorial.com/novedades-dolmen-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-009",
@@ -157,8 +152,7 @@
       "price": 31.9,
       "sourceUrl": "https://dolmeneditorial.com/novedades-dolmen-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-010",
@@ -174,8 +168,7 @@
       "price": 32.9,
       "sourceUrl": "https://dolmeneditorial.com/novedades-dolmen-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-011",
@@ -191,8 +184,7 @@
       "price": 34.9,
       "sourceUrl": "https://dolmeneditorial.com/novedades-dolmen-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-012",
@@ -208,8 +200,7 @@
       "price": 39.9,
       "sourceUrl": "https://dolmeneditorial.com/novedades-dolmen-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-013",
@@ -225,8 +216,7 @@
       "price": 16.9,
       "sourceUrl": "https://dolmeneditorial.com/novedades-dolmen-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-014",
@@ -242,8 +232,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-ng-noviembre-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-015",
@@ -259,8 +248,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-ng-noviembre-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-016",
@@ -276,8 +264,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-ng-noviembre-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-017",
@@ -293,8 +280,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-ng-noviembre-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-018",
@@ -310,8 +296,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-starwars-nov-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-019",
@@ -327,8 +312,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-starwars-nov-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-020",
@@ -344,8 +328,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-starwars-nov-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-021",
@@ -361,8 +344,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-manga-nov-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-022",
@@ -378,8 +360,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-manga-nov-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-023",
@@ -395,8 +376,7 @@
       "price": null,
       "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-manga-nov-26",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-024",
@@ -412,8 +392,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-norma-editorial-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-025",
@@ -429,8 +408,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-norma-editorial-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-026",
@@ -446,8 +424,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-norma-editorial-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-027",
@@ -463,8 +440,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-norma-editorial-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-028",
@@ -480,8 +456,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-norma-editorial-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-029",
@@ -497,8 +472,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-norma-editorial-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-030",
@@ -514,8 +488,7 @@
       "price": null,
       "sourceUrl": "https://www.eslahoradelastortas.com/novedades-panini-comics-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-031",
@@ -531,8 +504,7 @@
       "price": null,
       "sourceUrl": "https://www.eslahoradelastortas.com/novedades-panini-comics-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-032",
@@ -548,8 +520,7 @@
       "price": null,
       "sourceUrl": "https://www.eslahoradelastortas.com/novedades-panini-comics-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-033",
@@ -565,8 +536,7 @@
       "price": null,
       "sourceUrl": "https://www.eslahoradelastortas.com/novedades-panini-comics-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-034",
@@ -582,8 +552,7 @@
       "price": null,
       "sourceUrl": "https://www.eslahoradelastortas.com/novedades-panini-comics-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-035",
@@ -599,8 +568,7 @@
       "price": null,
       "sourceUrl": "https://www.eslahoradelastortas.com/novedades-panini-comics-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-036",
@@ -616,8 +584,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-moztros-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-037",
@@ -633,8 +600,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-moztros-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-038",
@@ -650,8 +616,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-moztros-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-039",
@@ -667,8 +632,7 @@
       "price": null,
       "sourceUrl": "https://www.tomosygrapas.com/novedades-moztros-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-040",
@@ -684,8 +648,7 @@
       "price": null,
       "sourceUrl": "https://nuevonueve.com/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-041",
@@ -701,8 +664,7 @@
       "price": null,
       "sourceUrl": "https://www.lascosasquenoshacenfelices.com/nuevo-nueve-noviembre-2026/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-042",
@@ -718,8 +680,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-043",
@@ -735,8 +696,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-044",
@@ -752,8 +712,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-045",
@@ -769,8 +728,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-046",
@@ -786,8 +744,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-047",
@@ -803,8 +760,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-048",
@@ -820,8 +776,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-049",
@@ -837,8 +792,7 @@
       "price": null,
       "sourceUrl": "https://www.milkywayediciones.com/pages/plan-editorial-calendario-orientativo",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-053",
@@ -854,8 +808,7 @@
       "price": null,
       "sourceUrl": "https://www.editorialivrea.com/ESP/proximas/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-054",
@@ -871,8 +824,7 @@
       "price": null,
       "sourceUrl": "https://www.editorialivrea.com/ESP/proximas/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-055",
@@ -888,8 +840,7 @@
       "price": null,
       "sourceUrl": "https://www.editorialivrea.com/ESP/proximas/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-056",
@@ -905,8 +856,7 @@
       "price": null,
       "sourceUrl": "https://www.editorialivrea.com/ESP/proximas/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-057",
@@ -922,8 +872,7 @@
       "price": null,
       "sourceUrl": "https://www.editorialivrea.com/ESP/proximas/",
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-001",
@@ -940,8 +889,7 @@
       "pages": null,
       "price": null,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-002",
@@ -958,8 +906,7 @@
       "pages": null,
       "price": null,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-003",
@@ -976,8 +923,7 @@
       "pages": 200,
       "price": 28.9,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-004",
@@ -994,8 +940,7 @@
       "pages": 736,
       "price": 95,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-005",
@@ -1012,8 +957,7 @@
       "pages": 206,
       "price": 17.9,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-006",
@@ -1030,8 +974,7 @@
       "pages": 640,
       "price": 19.9,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-007",
@@ -1048,8 +991,7 @@
       "pages": 200,
       "price": 28,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-008",
@@ -1066,8 +1008,7 @@
       "pages": 256,
       "price": 29.9,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-009",
@@ -1084,8 +1025,7 @@
       "pages": 240,
       "price": 24.9,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-010",
@@ -1102,8 +1042,7 @@
       "pages": 288,
       "price": 11.9,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-011",
@@ -1120,8 +1059,7 @@
       "pages": 300,
       "price": null,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-012",
@@ -1138,8 +1076,7 @@
       "pages": 250,
       "price": null,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     },
     {
       "id": "n26-dec-013",
@@ -1156,235 +1093,7 @@
       "pages": 752,
       "price": 70,
       "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-001",
-      "publisher": "Planeta Cómic",
-      "title": "Planeta Manga: Bloodmancer nº 01",
-      "series": "Bloodmancer",
-      "issueNr": "1",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-planeta-manga-bloodmancer-n-01/461508",
-      "authors": "XGreen",
-      "isbn": null,
-      "pages": 256,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-002",
-      "publisher": "Planeta Cómic",
-      "title": "Planeta Manga: Awaken",
-      "series": "Awaken",
-      "issueNr": "",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-planeta-manga-awaken/456839",
-      "authors": "Andrea Dalia",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-003",
-      "publisher": "Planeta Cómic",
-      "title": "Planeta Manga: Llamadas perdidas",
-      "series": "Llamadas perdidas",
-      "issueNr": "",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-planeta-manga-llamadas-perdidas/461510",
-      "authors": "Suneia",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-004",
-      "publisher": "Planeta Cómic",
-      "title": "Overgeared nº 01",
-      "series": "Overgeared",
-      "issueNr": "1",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-overgeared-n-01/456063",
-      "authors": "Varios autores",
-      "isbn": "9791388102554",
-      "pages": 288,
-      "price": 20,
-      "format": "Rústica con solapas",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-005",
-      "publisher": "Planeta Cómic",
-      "title": "My Hero Academia: Ultra Age Final Guide",
-      "series": "My Hero Academia",
-      "issueNr": "",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-my-hero-academia-ultra-age-final-guide/449811",
-      "authors": "Kohei Horikoshi",
-      "isbn": "9791388100284",
-      "pages": 328,
-      "price": 12.95,
-      "format": "Rústica con sobrecubierta",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-006",
-      "publisher": "Planeta Cómic",
-      "title": "Nano Machine nº 01",
-      "series": "Nano Machine",
-      "issueNr": "1",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-nano-machine-n-01/456048",
-      "authors": "",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-007",
-      "publisher": "Planeta Cómic",
-      "title": "Meaheim nº 01 (edición especial)",
-      "series": "Meaheim",
-      "issueNr": "1",
-      "stage": "Edición especial",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-meaheim-n-01-edicion-especial/461577",
-      "authors": "Konata",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-008",
-      "publisher": "Planeta Cómic",
-      "title": "Dragon Quest Emblem of Roto II nº 01",
-      "series": "Dragon Quest Emblem of Roto II",
-      "issueNr": "1",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-dragon-quest-emblem-of-roto-ii-n-01/461378",
-      "authors": "Kamui Fujiwara",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-009",
-      "publisher": "Planeta Cómic",
-      "title": "Bomba! Tezuka",
-      "series": "Bomba! Tezuka",
-      "issueNr": "",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-bomba-tezuka/455960",
-      "authors": "Osamu Tezuka",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-010",
-      "publisher": "Planeta Cómic",
-      "title": "Journal with Witch nº 01/05",
-      "series": "Journal with Witch",
-      "issueNr": "1",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-journal-with-witch-n-0105/456843",
-      "authors": "Tomoko Yamashita",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-planeta-011",
-      "publisher": "Planeta Cómic",
-      "title": "Good Morning Sunshine nº 01",
-      "series": "Good Morning Sunshine",
-      "issueNr": "1",
-      "stage": "",
-      "releaseMonth": "2026-12",
-      "publicationDate": "2026-12-02",
-      "sourceUrl": "https://www.planetadelibros.com/libro-good-morning-sunshine-n-01/456043?soporte=456043",
-      "authors": "Makoto Taji",
-      "isbn": null,
-      "pages": null,
-      "price": 9.95,
-      "format": "",
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
-    },
-    {
-      "id": "n26-dec-panini-candy",
-      "publisher": "Panini Comics",
-      "title": "Candy, el libro de ilustraciones de Sasaki y Miyano",
-      "series": "Sasaki y Miyano",
-      "issueNr": "",
-      "stage": "Libro de ilustraciones",
-      "releaseMonth": "2026-12",
-      "publicationDate": null,
-      "sourceUrl": "https://www.panini.es/shp_esp_es/blog/panini-manga-licencia-candy-el-libro-de-ilustraciones-de-sasaki-y-miyano/",
-      "authors": "Shou Harusono",
-      "isbn": null,
-      "pages": null,
-      "price": null,
-      "coverUrl": null,
-      "status": "anunciado",
-      "archivedFromNovedades": true
+      "status": "anunciado"
     }
   ]
 }
