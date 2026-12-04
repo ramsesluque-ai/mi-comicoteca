@@ -85,8 +85,12 @@
   // A pending outbox with no reported conflict is not proof of progress.
   // Avoid hammering the API every 1.5 seconds if the transport repeatedly
   // returns pending records without acknowledging any of them.
+  // A successful bounded batch is forward progress, not a network failure.
+  // Keep draining large queues promptly; back off only when no progress occurs.
+  const progressed=Number(sent.uploaded||0)+Number(sent.acknowledged||0)+Number(sent.prepared||0)>0;
+  if(progressed)retryMs=5000;
   const delay=retryMs;
-  retryMs=Math.min(retryMs*2,300000);
+  retryMs=progressed?5000:Math.min(retryMs*2,300000);
   pendingRetryMode=retryMode;
   const identity=timerIdentity();
   timer=setTimeout(()=>{
