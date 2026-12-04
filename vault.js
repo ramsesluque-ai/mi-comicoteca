@@ -62,9 +62,9 @@
  async function markLocal(comic,blob,sourceUrl){
   // Assign immutable local keys even while pilot authorization is pending.
   // Local hashing does not grant cloud write permission.
-  const pilot=typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID==='f7847aa2-1243-4d04-87a8-18b41e2a1aa6';
+  const privateAccount=typeof MC_ACCOUNT_ID==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(MC_ACCOUNT_ID);
   let key=comic.id,sha='';
-  if(pilot){
+  if(privateAccount){
    sha=await window.MCSyncV2CoverIntegrity.sha256(blob);
    if(!/^[a-f0-9]{64}$/.test(sha))throw Error('Huella de portada no válida');
    key=String(comic.id).replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,110)+'-'+sha;
