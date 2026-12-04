@@ -240,7 +240,54 @@
   lastOnReturn=Date.now();
   work('both').catch(e=>console.warn('MI COMICTECA recuperación pendiente',e));
  }
+ function coverDiagnostic(){
+  const fragment=root.location?.hash||'';
+  if(!fragment.startsWith('#diagnostico-portada='))return;
+  const id=fragment.slice('#diagnostico-portada='.length);
+  if(!/^[A-Za-z0-9_.:-]{1,180}$/.test(id))return;
+  const doc=root.document;
+  if(doc.getElementById('mc-cover-diagnostic'))return;
+  const dialog=doc.createElement('dialog'),heading=doc.createElement('h2'),report=doc.createElement('pre');
+  const retry=doc.createElement('button'),close=doc.createElement('button');
+  dialog.id='mc-cover-diagnostic';
+  heading.textContent='Comprobar portada';
+  report.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
+  retry.textContent='Comprobar de nuevo';close.textContent='Cerrar';
+  dialog.append(heading,report,retry,close);doc.body.append(dialog);
+  close.onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  async function check(){
+   retry.disabled=true;report.textContent='Consultando esta ficha…';
+   try{
+    const options=context(),identity=timerIdentity();
+    if(!await authorize(options))throw Error('Esta sesión no tiene la sincronización activa.');
+    const {database,uid,cfg}=options,engine=root.MCAutoSyncV4;
+    let session=null;
+    for(const storage of [root.localStorage,root.sessionStorage]){
+     const candidate=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');
+     if(candidate?.user?.id===uid&&candidate.access_token){session=candidate;break}
+    }
+    if(!session)throw Error('Abre tu cuenta de MI COMICTECA y vuelve a comprobar.');
+    const [local,remote,base,entry]=await Promise.all([
+     engine.txOne(database,'comics',id),engine.lookup({uid,cfg,session,id}),
+     engine.txOne(database,'sync_baseline',id),engine.txOne(database,'sync_outbox',id)
+    ]);
+    if(!sameTimerAccount(identity))throw Error('La cuenta ha cambiado. Vuelve a comprobar.');
+    const baseline=base?.uid===uid?base:null,pending=entry?.uid===uid;
+    const plan=engine.decidePull({local,remote,baseline,pending});
+    const label=row=>!row?'ficha ausente':row.coverKey||row.coverUrl?'con portada':'sin portada';
+    report.textContent=['En este navegador: '+label(local),'En la nube: '+label(remote?.record),
+     'Versión previamente confirmada: '+(baseline?.version||'ninguna'),
+     'Cambio local pendiente: '+(pending?'sí':'no'),'Decisión de descarga: '+(plan.reason||plan.action),
+     'Último error de sincronización: '+(STATE.lastError||'ninguno registrado')].join('\n');
+   }catch(error){report.textContent=String(error.message||error)}
+   finally{retry.disabled=false}
+  }
+  retry.onclick=check;dialog.showModal();check();
+ }
  function begin(){
+  coverDiagnostic();
+  root.addEventListener('hashchange',coverDiagnostic);
   root.addEventListener('mc-local-comic-saved',queueUpload);
   root.addEventListener('online',()=>{if(candidate())work('both').catch(e=>console.warn('Reconexión pendiente',e))});
   root.addEventListener('focus',onReturn);
