@@ -157,6 +157,15 @@
   }
   return result;
  }
+ function sameCoverFields(a,b){
+  if(!a||!b||String(a.id)!==String(b.id))return false;
+  const keys=new Set([...Object.keys(a),...Object.keys(b)].filter(k=>/^cover/i.test(k)));
+  return [...keys].every(k=>Object.hasOwn(a,k)===Object.hasOwn(b,k)&&(!Object.hasOwn(a,k)||json(a[k])===json(b[k])));
+ }
+ function metadataOnlyEdit(entry,local,remote){
+  return !!(entry?.desiredRecord&&entry?.preEditRecord&&remote&&!remote.deleted&&
+    local?.coverSyncPending!==true&&sameCoverFields(entry.preEditRecord,local)&&sameCoverFields(local,remote.record));
+ }
  function decideQueuedPush({entry,local,remote,baseline,requireVerifiedIntent=false}){
   if(entry?.op==='delete'||entry?.op==='remove')
    return {action:'conflict',reason:'baja-pendiente-de-tombstone-CAS'};
@@ -417,7 +426,9 @@
     }
     // Convert HTTPS linked covers only for records the user has SAVED; never
     // bulk-convert the original 16.523 remote records or change them silently.
-    if(local&&!local.coverKey&&/^https:\/\//i.test(String(local.coverUrl||''))){
+    // An explicit edit to unrelated fields must not convert an unchanged cover.
+    const metadataOnly=metadataOnlyEdit(entry,local,remote);
+    if(!metadataOnly&&local&&!local.coverKey&&/^https:\/\//i.test(String(local.coverUrl||''))){
      assert(typeof coverTransport?.prepareLinked==='function','No está disponible la copia privada de portadas enlazadas');
      const prepared=await coverTransport.prepareLinked({record:local,uid,session,cfg});
      assert(prepared?.id===local.id&&/^[A-Za-z0-9_.-]{1,180}$/.test(String(prepared.coverKey||''))&&
@@ -454,7 +465,10 @@
     }
     // Confirm private binary BEFORE metadata. Adding a SHA-256 and clearing
     // the pending flag is itself a local edit with a durable outbox revision.
-    if(decision.record?.coverKey){
+    // No new image reference is published if every cover field is unchanged.
+    const reuseCover=metadataOnly&&decision.action==='update'&&
+      /^[a-f0-9]{64}$/.test(String(decision.record?.coverSha256||''));
+    if(decision.record?.coverKey&&!reuseCover){
      assert(typeof coverTransport?.upload==='function','No existe transporte de portadas verificable');
      // A title/status edit does not replace the cover. The authenticated
      // remote row identifies the same immutable private object and hash.
@@ -558,7 +572,13 @@
      conflicts.push({id,reason:'portada-privada-no-verificada'});continue
     }
     try{
-     const proof=await coverTransport.download({record:decision.record,uid,session,cfg,fetcher});
+     const prior=baseById.get(id);
+     const cacheEligible=prior?.record&&sameCoverFields(prior.record,decision.record)&&
+       /^[a-f0-9]{64}$/.test(String(decision.record.coverSha256||''))&&decision.record.coverSyncPending!==true;
+     const cached=cacheEligible&&typeof coverTransport.verifyCached==='function'
+       ?await coverTransport.verifyCached({record:decision.record,uid,session,cfg}):null;
+     const proof=cached?.verified&&cached.sha256===decision.record.coverSha256
+       ?cached:await coverTransport.download({record:decision.record,uid,session,cfg,fetcher});
      assert(proof?.verified&&/^[a-f0-9]{64}$/.test(String(proof.sha256||'')),
       'La portada descargada no tiene verificación SHA-256');
      if(proof.downloaded===true)recoveredCoverKeys.add(decision.record.coverKey);
@@ -592,6 +612,15 @@
    // Establish remote versions first. Existing account caches created before
    // V4 have no acknowledged baseline: uploading first would classify every
    // legitimate edit as a conflict. Pending local edits remain protected.
+   // Explicit modern save intents retain authenticated lookup and CAS.
+   // Send them before an unrelated full catalogue scan or image recovery.
+   validateIdentity(options);
+   const queued=(await txRows(options.database,'sync_outbox')).filter(x=>x.uid===uid);
+   if(queued.some(x=>x.desiredRecord&&['save','import'].includes(x.op??'save'))){
+    const sent=await uploadQueued(options);
+    const received=await pull(options);
+    return {sent,received};
+   }
    const received=await pull(options);
    const sent=await uploadQueued(options);
    return {sent,received};

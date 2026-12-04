@@ -111,3 +111,13 @@ test('linked-cover preparation rejects a stale foreign local account before fetc
  assert.equal(globalThis.caches.stores.size,0);
  globalThis.MC_ACCOUNT_ID=uid;
 });
+
+test('cache reuse requires matching account and recorded image SHA',async()=>{
+ globalThis.MC_ACCOUNT_ID=uid;globalThis.caches=makeCaches();
+ const b=image(),hash=(await covers.integrity(b)).sha256,expected={...record,coverSha256:hash};
+ assert.equal(await covers.verifyCached({record:expected,uid,session,cfg}),null);
+ await covers.putCache(uid,record.coverKey,b);
+ assert.deepEqual(await covers.verifyCached({record:expected,uid,session,cfg}),{sha256:hash,verified:true,downloaded:false});
+ assert.equal(await covers.verifyCached({record:{...expected,coverSha256:'a'.repeat(64)},uid,session,cfg}),null);
+ await assert.rejects(covers.verifyCached({record:expected,uid:foreign,session,cfg}),/sesión|cuenta/i);
+});

@@ -115,6 +115,16 @@
   check(proof.sha256===record.coverSha256,'La portada cloud no coincide con la huella guardada');
   return {sha256:proof.sha256,verified:true,uploaded:false};
  }
+ async function verifyCached({record,uid,session,cfg}){
+  const key=validate({record,uid,session,cfg});
+  if(!/^[a-f0-9]{64}$/.test(String(record.coverSha256||'')))return null;
+  try{
+   const blob=await fromCache(uid,key,{legacyFallback:false});
+   if(!blob)return null;
+   const proof=await integrity(blob);
+   return proof.sha256===record.coverSha256?{sha256:proof.sha256,verified:true,downloaded:false}:null;
+  }catch(_){return null}
+ }
  async function download({record,uid,session,cfg,fetcher=fetch}){
   const key=validate({record,uid,session,cfg});
   const remote=await getRemote({uid,key,session,cfg,fetcher});
@@ -153,7 +163,7 @@
     coverSourceUrl:link,coverSyncPending:true};
  }
 
- const api={cacheName,cacheUrl,mimeFromBlob,integrity,fromCache,putCache,remoteUrl,uploadUrl,getRemote,upload,download,verifyExisting,prepareLinked};
+ const api={cacheName,cacheUrl,mimeFromBlob,integrity,fromCache,putCache,remoteUrl,uploadUrl,getRemote,upload,download,verifyCached,verifyExisting,prepareLinked};
  root.MCAutoCoversV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);

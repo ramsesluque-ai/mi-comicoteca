@@ -597,3 +597,39 @@ test('a confirmed removal reaches the phone before an unrelated private image do
  await sync.pull({database:phone,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:{download}});
  assert.equal(observed,'');
 });
+
+test('explicit edits preserve an unchanged linked cover without CORS conversion',async()=>{
+ const server=backend(),device=new MemoryDb();session(UID,'token-primary');
+ const original={id:'linked-meta',title:'Original',coverUrl:'https://example.org/cover.jpg'};
+ const edited={...original,universe:'DC',character:'Batman',status:'On Wish List'};
+ const key='comics:'+original.id;
+ server.maps.get(UID).set(key,{local_id:key,user_id:UID,metadata:{kind:'comics',record:original},updated_at:'2026-11-20T11:00:00Z'});
+ device.stores.comics.set(original.id,edited);
+ device.stores.sync_outbox.set(original.id,{id:original.id,uid:UID,rev:'edit',op:'save',desiredRecord:edited,preEditRecord:original});
+ const result=await sync.uploadQueued({database:device,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,requireVerifiedIntent:true,coverTransport:{prepareLinked:async()=>{throw Error('CORS blocked')}}});
+ assert.equal(result.uploaded,1);assert.equal(result.pending,0);assert.deepEqual(server.maps.get(UID).get(key).metadata.record,edited);
+});
+test('explicit metadata save commits before unrelated image recovery',async()=>{
+ const server=backend(),device=new MemoryDb();session(UID,'token-primary');
+ const original={id:'z-meta',title:'Original',coverKey:'existing-sha',coverSha256:'a'.repeat(64),coverSyncPending:false};
+ const edited={...original,title:'Changed',status:'On Wish List'};
+ const other={id:'a-image',title:'Other',coverKey:'other'};
+ const key='comics:'+original.id;
+ for(const record of [original,other])server.maps.get(UID).set('comics:'+record.id,{local_id:'comics:'+record.id,user_id:UID,metadata:{kind:'comics',record},updated_at:'2026-11-20T11:00:00Z'});
+ device.stores.comics.set(original.id,edited);
+ device.stores.sync_outbox.set(original.id,{id:original.id,uid:UID,rev:'edit',op:'save',desiredRecord:edited,preEditRecord:original});
+ let observed=false;
+ const result=await sync.syncNow({database:device,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,requireVerifiedIntent:true,coverTransport:{upload:async()=>{throw Error('No local image')},download:async({record})=>{if(record.id===other.id)observed=server.maps.get(UID).get(key).metadata.record.title==='Changed';throw Error('Image network timeout')}}});
+ assert.equal(observed,true);assert.equal(result.sent.uploaded,1);assert.equal(result.sent.pending,0);assert.deepEqual(server.maps.get(UID).get(key).metadata.record,edited);
+});
+test('previously acknowledged identical private image is reused only with matching cache proof',async()=>{
+ const server=backend(),device=new MemoryDb();session(UID,'token-primary');
+ const original={id:'cached-meta',title:'Old',coverKey:'known',coverSha256:'a'.repeat(64),coverSyncPending:false};
+ const edited={...original,title:'New'},key='comics:'+original.id;
+ server.maps.get(UID).set(key,{local_id:key,user_id:UID,metadata:{kind:'comics',record:edited},updated_at:'2026-11-20T11:00:00Z'});
+ device.stores.comics.set(original.id,original);
+ device.stores.sync_baseline.set(original.id,{id:original.id,uid:UID,record:original,version:'2026-11-20T10:00:00Z'});
+ let downloads=0;
+ const result=await sync.pull({database:device,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:{verifyCached:async()=>({verified:true,sha256:original.coverSha256}),download:async()=>{downloads++;throw Error('unexpected download')}}});
+ assert.equal(result.downloaded,1);assert.equal(downloads,0);assert.deepEqual(device.stores.comics.get(original.id),edited);
+});
