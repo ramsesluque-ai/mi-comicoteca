@@ -51,9 +51,10 @@
       if(!key.startsWith('issue:novaro|batman|')||!/^https:\/\//i.test(String(url||'')))continue;
       let p;try{p=key.slice(6).split('|').map(decodeURIComponent)}catch(_){continue}
       if(p.length!==7||p[2]||!['','serie aguila'].includes(normIdentity(p[3]))||p[4]!=='1954'||mcSEIssue(p[5])!==wanted||
-         !/^\d{4}-\d{2}-\d{2}$/.test(p[6])||(date&&date!==p[6]))continue;
-      const identity=JSON.stringify([p[6],url]);
-      matches.set(identity,{source:'Maestro · portada publicada',data:{publisher:'Novaro',series:'Batman',issueNr:p[5],startYear:'1954',volume:'',stage:p[3],publicationDate:p[6],coverUrl:url,coverUrls:[url]},score:60000});
+         (!/^\d{4}-\d{2}-\d{2}$/.test(p[6])&&!['','-1'].includes(p[6]))||(date&&!['','-1'].includes(date)&&date!==p[6]))continue;
+      const publishedDate=p[6]==='-1'?'':p[6];
+      const identity=JSON.stringify([publishedDate,url]);
+      matches.set(identity,{source:'Maestro · portada publicada',data:{publisher:'Novaro',series:'Batman',issueNr:p[5],startYear:'1954',volume:'',stage:p[3],publicationDate:publishedDate,coverUrl:url,coverUrls:[url]},score:60000});
     }
     // Duplicate navigation entries with identical date and image are one issue.
     // Different images or publication dates are ambiguous and require manual review.
