@@ -198,3 +198,16 @@ test('editing a linked comic preserves its master identity and resets proof only
   assert.equal(saved.coverKey,replacement?'':original.coverKey);assert.equal(saved.coverSha256,replacement?'':original.coverSha256);assert.equal(saved.coverSyncedAt,replacement?'':original.coverSyncedAt);assert.equal(saved.coverSyncPending,!replacement);
  }
 });
+
+test('individual universe and character save leaves unchanged historical and private cover fields byte-for-byte intact',async()=>{
+ const source=fs.readFileSync(path.join(root,'app8.js'),'utf8');
+ const line=source.split('\n').find(x=>x.startsWith('saveComic=async function(id,mode='));assert.ok(line);
+ for(const cover of [{},{coverUrl:'https://example.test/linked.jpg'},{cover_url:'https://example.test/legacy.jpg'},{coverKey:'private-hash',coverSha256:'a'.repeat(64),coverSourceUrl:'https://example.test/source.jpg'}]){
+  const original={id:'classification-1',issueNr:'42',universe:'Marvel',character:'Lobezno',...cover};
+  let saved;const values={issueNr:'42',universe:'DC',character:'Batman',coverUrl:cover.coverUrl||cover.cover_url||''};
+  const ctx={saveComic:null,getStore:async()=>original,val:k=>values[k]||'',cleanComic:r=>({...r,coverUrl:r.coverUrl||r.cover_url||''}),document:{getElementById:()=>({})},allStore:async()=>[],putStore:async(_,r)=>{saved=r},window:{},toast:()=>{}};
+  vm.runInNewContext(line,ctx);await ctx.saveComic(original.id,'stay');
+  assert.equal(saved.universe,'DC');assert.equal(saved.character,'Batman');
+  assert.deepEqual(JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(saved).filter(([k])=>/^cover/i.test(k))))),cover);
+ }
+});
