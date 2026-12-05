@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - commercial-published
+      - fix/novaro-undated-approved-20261205
     paths:
       - 'app1.js'
       - 'commercial-billing.js'
