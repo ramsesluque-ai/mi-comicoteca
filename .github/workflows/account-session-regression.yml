@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - commercial-published
+      - fix/classification-save-20261205
     paths:
       - 'app1.js'
       - 'commercial-billing.js'
