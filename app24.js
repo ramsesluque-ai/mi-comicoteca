@@ -33,7 +33,40 @@
     if(x.startYear&&d.startYear&&String(x.startYear)!==String(d.startYear))return false;
     return Number(c.score||0)>=9000;
   }
+  // Match the exact, published Maestro issue rather than the legacy search score.
+  // The three legacy Batman Novaro identities are already grouped as 1954 by
+  // Colecciones. Allow an unknown year only for that known group, never for a
+  // different format, volume, ISBN, date, or publisher.
+  const normIdentity=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+  function novaroApprovedEligible(x){
+    return normIdentity(x.publisher)==='novaro'&&['batman','batman novaro'].includes(normIdentity(x.catalogHeader||x.series))&&
+      !String(x.volume||'').trim()&&['','serie aguila'].includes(normIdentity(x.stage))&&
+      ['','1954'].includes(String(x.startYear||'').trim())&&!code(x.isbn||x.barcode)&&
+      !!mcSEIssue(x.issueNr??x.issue);
+  }
+  function novaroApprovedCandidate(x,index){
+    if(!novaroApprovedEligible(x))return null;
+    const matches=new Map(),date=String(x.publicationDate||'').trim(),wanted=mcSEIssue(x.issueNr??x.issue);
+    for(const [key,url] of Object.entries(index||{})){
+      if(!key.startsWith('issue:novaro|batman|')||!/^https:\/\//i.test(String(url||'')))continue;
+      let p;try{p=key.slice(6).split('|').map(decodeURIComponent)}catch(_){continue}
+      if(p.length!==7||p[2]||!['','serie aguila'].includes(normIdentity(p[3]))||p[4]!=='1954'||mcSEIssue(p[5])!==wanted||
+         !/^\d{4}-\d{2}-\d{2}$/.test(p[6])||(date&&date!==p[6]))continue;
+      const identity=JSON.stringify([p[6],url]);
+      matches.set(identity,{source:'Maestro · portada publicada',data:{publisher:'Novaro',series:'Batman',issueNr:p[5],startYear:'1954',volume:'',stage:p[3],publicationDate:p[6],coverUrl:url,coverUrls:[url]},score:60000});
+    }
+    // Duplicate navigation entries with identical date and image are one issue.
+    // Different images or publication dates are ambiguous and require manual review.
+    return matches.size===1?[...matches.values()][0]:null;
+  }
+  window.mcNovaroApprovedBatchCandidate=novaroApprovedCandidate;
+  let sharedBatchIndex=null;
   async function candidateFor(x){
+    if(novaroApprovedEligible(x)&&typeof window.mcSharedCovers==='function'){
+      if(!sharedBatchIndex)sharedBatchIndex=await window.mcSharedCovers(true);
+      // Do not fall back to a fuzzy result for an ambiguous historical issue.
+      return novaroApprovedCandidate(x,sharedBatchIndex);
+    }
     if(hasExternal(x))return{source:'asociada',data:{coverUrl:x.coverUrl,coverUrls:[x.coverUrl]}};
     const list=typeof mcSESearch==='function'?await mcSESearch(x):[];
     return(list||[]).find(c=>safeCandidate(x,c))||null;
@@ -81,7 +114,7 @@
     if(!window.CoverVault?.hasCredentials?.()){toast('Carga primero la clave y la credencial desde Sincronizar');window.CloudSync?.show?.();return}
     const all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&!x.coverKey&&!hasExternal(x));
     if(!targets.length){clearSelected();await renderCovers();return toast('Las fichas seleccionadas ya tienen portada propia')}
-    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,skipped:0,errors:0};running=true;stopRequested=false;lastProgress='';await renderCovers();paint(s);
+    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,skipped:0,errors:0};running=true;stopRequested=false;lastProgress='';sharedBatchIndex=null;await renderCovers();paint(s);
     try{
       for(const x of batch){
         if(stopRequested)break;
@@ -91,7 +124,7 @@
       window.CloudSync?.schedule?.();
       const remain=selected.size;lastProgress=`${progressText(s)}${remain?` · quedan ${remain.toLocaleString('es-ES')} seleccionadas`:''}`;
       toast(stopRequested?'Proceso detenido':`Lote terminado: ${s.saved} portadas guardadas`);
-    }finally{running=false;stopRequested=false;await renderCovers()}
+    }finally{running=false;stopRequested=false;sharedBatchIndex=null;await renderCovers()}
   }
 
   function resetAfterFilter(){clearSelected();coverPage=1;lastProgress=''}
