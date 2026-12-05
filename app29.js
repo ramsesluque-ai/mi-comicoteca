@@ -24,13 +24,8 @@
 
   async function enhanceCoverToolbar(){
     const toolbar=document.querySelector('#mcCoverControls .toolbar');
-    if(!toolbar||toolbar.querySelector('[data-cover-sync-pending]'))return;
-    const [pending,info]=await Promise.all([window.CoverVault.pendingCount?.()||0,window.CoverVault.storageInfo?.()||{}]);
-    const btn=document.createElement('button');
-    btn.className='btn';btn.dataset.coverSyncPending='1';btn.disabled=!pending;
-    btn.textContent=`Sincronizar portadas pendientes (${Number(pending).toLocaleString('es-ES')})`;
-    btn.onclick=()=>window.mcSyncPendingCovers?.();
-    toolbar.appendChild(btn);
+    if(!toolbar||toolbar.querySelector('[data-cover-local-info]'))return;
+    const info=await (window.CoverVault.storageInfo?.()||{});
     const local=document.createElement('span');local.className='small muted';local.dataset.coverLocalInfo='1';
     local.textContent=`Almacenamiento local: ${fmtBytes(info.usage)}${info.persisted?' · persistente':' · navegador'}`;
     toolbar.appendChild(local);
