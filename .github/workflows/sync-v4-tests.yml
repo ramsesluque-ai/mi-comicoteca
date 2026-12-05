@@ -1,7 +1,7 @@
 name: MI COMICTECA V4 automatic sync safety
 on:
   push:
-    branches: [commercial-published]
+    branches: [commercial-published, fix/independent-record-sync-20261205]
   workflow_dispatch:
 permissions:
   contents: read
