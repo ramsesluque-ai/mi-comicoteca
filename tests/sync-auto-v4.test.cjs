@@ -181,3 +181,13 @@ test('cloud cover removal merges with pending notes, but a pending replacement s
  assert.deepEqual(decide(local).record,{...cloud,notes:'mobile note'});
  assert.equal(decide({...local,coverKey:'my-new-cover'}).action,'conflict');
 });
+
+test('explicit cover removal can be rebased over independent remote classification without restoring the image',()=>{
+ const original={...A,coverKey:'old',character:'',universe:''};
+ const removed={...original,coverKey:'',coverRejectedAt:'2026-12-05T11:00:00Z'};
+ const cloud={...original,universe:'DC',character:'Batman'};
+ const decide=record=>engine.decideQueuedPush({entry:{id:A.id,op:'save',desiredRecord:removed,preEditRecord:original},local:removed,remote:remote(record),baseline:{...baseline,record:original},requireVerifiedIntent:true});
+ assert.equal(decide(cloud).action,'rebase');
+ assert.deepEqual(decide(cloud).record,{...cloud,coverKey:'',coverRejectedAt:removed.coverRejectedAt});
+ assert.equal(decide({...cloud,coverKey:'different-image'}).action,'conflict');
+});

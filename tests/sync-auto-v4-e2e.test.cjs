@@ -633,3 +633,34 @@ test('previously acknowledged identical private image is reused only with matchi
  const result=await sync.pull({database:device,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:{verifyCached:async()=>({verified:true,sha256:original.coverSha256}),download:async()=>{downloads++;throw Error('unexpected download')}}});
  assert.equal(result.downloaded,1);assert.equal(downloads,0);assert.deepEqual(device.stores.comics.get(original.id),edited);
 });
+
+test('legacy unchanged private reference without SHA does not prevent explicit classification write',async()=>{
+ const server=backend(),pc=new MemoryDb();session(UID,'token-primary');
+ const original={id:'legacy-classify',coverKey:'legacy-existing',universe:'',character:''};
+ const edited={...original,universe:'DC',character:'Batman'},key='comics:'+original.id;
+ server.maps.get(UID).set(key,{local_id:key,user_id:UID,metadata:{kind:'comics',record:original},updated_at:'2026-11-20T11:00:00Z'});
+ pc.stores.comics.set(original.id,edited);
+ pc.stores.sync_outbox.set(original.id,{id:original.id,uid:UID,rev:'edit',op:'save',desiredRecord:edited,preEditRecord:original});
+ const result=await sync.uploadQueued({database:pc,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,requireVerifiedIntent:true,coverTransport:{upload:async()=>{throw Error('Missing local binary')}}});
+ assert.equal(result.uploaded,1);assert.equal(result.pending,0);assert.deepEqual(server.maps.get(UID).get(key).metadata.record,edited);
+});
+test('classification and confirmed cover removal reach the second device before unrelated image verification',async()=>{
+ const server=backend(),pc=new MemoryDb();session(UID,'token-primary');
+ const a={id:'b-classification',coverKey:'existing-private',universe:'',character:''};
+ const b={id:'c-removal',coverKey:'previous-cover',title:'Batman'};
+ const edits=[{...a,universe:'DC',character:'Batman'},{...b,coverKey:'',coverRejectedAt:'2026-12-05T11:00:00Z'}];
+ for(const row of [a,b]){
+  pc.stores.comics.set(row.id,row);pc.stores.sync_baseline.set(row.id,{id:row.id,uid:UID,record:row,version:'2026-12-04T11:00:00Z'});
+ }
+ for(const record of [{id:'a-unrelated-image',coverKey:'other'},...edits]){
+  const key='comics:'+record.id;
+  server.maps.get(UID).set(key,{local_id:key,user_id:UID,metadata:{kind:'comics',record},updated_at:'2026-12-05T11:00:00Z'});
+ }
+ let observed=false;
+ const result=await sync.pull({database:pc,dbName:'comicteca-user-'+UID,uid:UID,cfg,fetcher:server.fetcher,coverTransport:{download:async({record})=>{
+  if(record.id==='a-unrelated-image')observed=pc.stores.comics.get(a.id).character==='Batman'&&pc.stores.comics.get(b.id).coverKey==='';
+  throw Error('Image network timeout');
+ }}});
+ assert.equal(observed,true);assert.equal(result.downloaded,2);assert.equal(result.retryablePending,2);
+ assert.deepEqual(pc.stores.comics.get(a.id),edits[0]);assert.deepEqual(pc.stores.comics.get(b.id),edits[1]);
+});

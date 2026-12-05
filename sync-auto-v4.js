@@ -140,11 +140,19 @@
   const coverFields=[...fields].filter(key=>/^cover/i.test(key));
   const unchangedLocalCover=cloud.coverRejectedAt&&!cloud.coverKey&&!cloud.coverUrl&&
    coverFields.every(key=>value(local,key)===value(base,key)&&value(prior,key)===value(base,key));
+  // A deliberate cover removal can coexist with a remote text edit.
+  // Never merge competing image replacements or restore a rejected image.
+  const explicitLocalRemoval=local.coverRejectedAt&&!local.coverKey&&!local.coverUrl&&
+   (prior.coverKey||prior.coverUrl)&&sameCoverFields(prior,base)&&sameCoverFields(prior,cloud);
   const result={...cloud};
   for(const key of fields){
    const b=value(base,key),p=value(prior,key),l=value(local,key),c=value(cloud,key);
    if(l===c)continue;
-   if(/^cover/i.test(key)){if(unchangedLocalCover)continue;return null}
+   if(/^cover/i.test(key)){
+    if(unchangedLocalCover)continue;
+    if(explicitLocalRemoval){if(Object.hasOwn(local,key))result[key]=local[key];else delete result[key];continue}
+    return null;
+   }
    // An explicit edit back to the old baseline value is still an edit.
    // Preserve the first pre-edit snapshot; never mistake that reversal
    // for an unchanged field when a device has a stale baseline.
@@ -467,7 +475,10 @@
     // the pending flag is itself a local edit with a durable outbox revision.
     // No new image reference is published if every cover field is unchanged.
     const reuseCover=metadataOnly&&decision.action==='update'&&
-      /^[a-f0-9]{64}$/.test(String(decision.record?.coverSha256||''));
+      sameCoverFields(decision.record,remote.record);
+     // A historical cover without a hash is not a new binary publication.
+     // The existing authenticated row keeps its exact cover fields; CAS
+     // still guards the metadata update. Recovery verifies the bytes separately.
     if(decision.record?.coverKey&&!reuseCover){
      assert(typeof coverTransport?.upload==='function','No existe transporte de portadas verificable');
      // A title/status edit does not replace the cover. The authenticated
@@ -534,28 +545,30 @@
   const baseById=new Map(baselines.filter(x=>x.uid===uid).map(x=>[String(x.id),x]));
   const dirty=new Set(queued.filter(x=>x.uid===uid).map(x=>String(x.id)));
   const updates=[],conflicts=[],recoveredCoverKeys=new Set();
-  // Apply confirmed cover removals before waiting on unrelated private binaries.
+  // Commit safe data changes before processing ANY unrelated image.
+  // An unchanged private reference is not a new cover; verify/recover its
+  // binary in the second pass without holding up classification or removals.
   const early=new Set(),skipped=[];
-  const removals=[];
+  const earlyData=[];
   for(const r of remote){
-   if(r.deleted||r.record.coverKey||r.record.coverUrl||!r.record.coverRejectedAt)continue;
+   if(r.deleted)continue;
    const id=String(r.record.id),original=localById.get(id);
-   if(!original||!(original.coverKey||original.coverUrl))continue;
    const decision=decidePull({local:original,remote:r,baseline:baseById.get(id),pending:dirty.has(id)});
    if(decision.action!=='download')continue;
-   removals.push({id,type:'download',original,record:r.record,version:r.version});
+   if(r.record.coverKey&&(!original||!sameCoverFields(original,r.record)))continue;
+   earlyData.push({id,type:'download',original,record:r.record,version:r.version});
    early.add(id);
   }
   let downloaded=0;
-  if(removals.length){
+  if(earlyData.length){
    await engine().verifySession({session,cfg,fetcher});
-   for(let i=0;i<removals.length;i+=200)
-    downloaded+=await commitLocal(database,{updates:removals.slice(i,i+200),uid,skipped});
+   for(let i=0;i<earlyData.length;i+=200)
+    downloaded+=await commitLocal(database,{updates:earlyData.slice(i,i+200),uid,skipped});
    if(downloaded)root.dispatchEvent?.(new CustomEvent('mc-catalog-cloud-merged',{detail:{added:downloaded}}));
   }
   for(const r of remote){
    const id=String(r.record.id);
-   if(early.has(id))continue;
+   if(early.has(id)&&!r.record.coverKey)continue;
    const original=localById.get(id);
    if(r.deleted){
     if(!enableTombstones){conflicts.push({id,reason:'baja-central-pendiente-de-revision'});continue}
@@ -584,6 +597,10 @@
      if(proof.downloaded===true)recoveredCoverKeys.add(decision.record.coverKey);
     }catch(e){conflicts.push({id,reason:'portada-no-recuperada: '+String(e.message||e)});continue}
    }
+   if(early.has(id))continue; // metadata already committed; image recovery is independent
+   const confirmed=baseById.get(id);
+   // No need to rewrite thousands of identical, previously confirmed baselines.
+   if(decision.action==='ack'&&confirmed?.version===decision.version&&json(confirmed.record)===json(decision.record))continue;
    updates.push({id,type:decision.action,original,record:decision.record,version:decision.version});
   }
   await engine().verifySession({session,cfg,fetcher});
@@ -593,7 +610,7 @@
    downloaded+=await commitLocal(database,{updates:updates.slice(i,i+200),uid,skipped});
    onProgress({stage:'download',processed:Math.min(i+200,updates.length),total:updates.length,downloaded});
   }
-  return {cloud:remote.length,downloaded,conflicts:conflicts.concat(skipped),unchanged:updates.length+removals.length-downloaded-skipped.length,recoveredCoverKeys:[...recoveredCoverKeys],retryablePending:conflicts.filter(x=>retryableReason(x.reason)).length+skipped.length};
+  return {cloud:remote.length,downloaded,conflicts:conflicts.concat(skipped),unchanged:updates.length+earlyData.length-downloaded-skipped.length,recoveredCoverKeys:[...recoveredCoverKeys],retryablePending:conflicts.filter(x=>retryableReason(x.reason)).length+skipped.length};
  }
  // A global in-flight promise must never be shared across accounts or databases.
  // Reject concurrent cross-account runs rather than returning another user's result.
