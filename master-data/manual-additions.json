@@ -1593,6 +1593,54 @@
       "language": "es",
       "format": "Libro - Rústica",
       "coverUrl": ""
+    },
+    {
+      "id": "mc-norma-sin-city-ida-vuelta-infierno-2001-1",
+      "source": "Tebeosfera · edición Norma 2001, números 1–3",
+      "publisher": "Norma",
+      "publisherOriginal": "Norma Editorial",
+      "catalogHeader": "Sin City - Ida y vuelta al infierno",
+      "series": "Sin City - Ida y vuelta al infierno",
+      "volume": "",
+      "stage": "",
+      "startYear": "2001",
+      "issueNr": "1",
+      "issue": "1",
+      "title": "Sin City. Ida y vuelta al infierno núm. 1",
+      "language": "es",
+      "coverUrl": ""
+    },
+    {
+      "id": "mc-norma-sin-city-ida-vuelta-infierno-2001-2",
+      "source": "Tebeosfera · edición Norma 2001, números 1–3",
+      "publisher": "Norma",
+      "publisherOriginal": "Norma Editorial",
+      "catalogHeader": "Sin City - Ida y vuelta al infierno",
+      "series": "Sin City - Ida y vuelta al infierno",
+      "volume": "",
+      "stage": "",
+      "startYear": "2001",
+      "issueNr": "2",
+      "issue": "2",
+      "title": "Sin City. Ida y vuelta al infierno núm. 2",
+      "language": "es",
+      "coverUrl": ""
+    },
+    {
+      "id": "mc-norma-sin-city-ida-vuelta-infierno-2001-3",
+      "source": "Tebeosfera · edición Norma 2001, números 1–3",
+      "publisher": "Norma",
+      "publisherOriginal": "Norma Editorial",
+      "catalogHeader": "Sin City - Ida y vuelta al infierno",
+      "series": "Sin City - Ida y vuelta al infierno",
+      "volume": "",
+      "stage": "",
+      "startYear": "2001",
+      "issueNr": "3",
+      "issue": "3",
+      "title": "Sin City. Ida y vuelta al infierno núm. 3",
+      "language": "es",
+      "coverUrl": ""
     }
   ]
 }
