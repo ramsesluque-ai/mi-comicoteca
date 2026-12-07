@@ -121,6 +121,7 @@ async function backupView(){
    <p class="muted small">${c.length.toLocaleString('es-ES')} cómics en tu colección</p>
   </section>
  </div>
+ <section class="card mc-data-more" aria-label="Sincronización"><h3>Sincronización</h3><p class="muted">Tus cambios se sincronizan automáticamente cuando hay conexión. Si necesitas comprobarlos o reintentar, utiliza este botón.</p><div id="mc-manual-sync-slot"></div></section>
  <details class="card mc-data-more"><summary>Más opciones</summary>
   <div class="mc-data-more-body">
    <div><h3>Importar fichas al Maestro</h3><p class="muted">Incorpora fichas de referencia desde un archivo.</p><label class="btn">Seleccionar archivo<input class="hidden" type="file" accept=".json,.csv,.xlsx" onchange="importFile(this.files[0],'master');this.value='' "></label></div>

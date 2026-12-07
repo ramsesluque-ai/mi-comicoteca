@@ -4,10 +4,8 @@
 (function(){
  const ID='mc-manual-sync-v2';
  const text='Sincronizar ahora';
- function findNewComic(){
-   const root=document.querySelector('#view');
-   if(!root)return null;
-   return [...root.querySelectorAll('button,a')].find(el=>/^(\+\s*)?(nuevo|añadir)\s+c[oó]mic$/i.test((el.textContent||'').trim()))||null;
+ function findSyncSlot(){
+   return document.querySelector('#view #mc-manual-sync-slot');
  }
  function showStatus(){
    const existing=document.getElementById('mc-manual-sync-status');
@@ -189,7 +187,7 @@
  }
 
  function mount(){
-   const anchor=findNewComic();
+   const anchor=findSyncSlot();
    if(!anchor)return;
    let btn=document.getElementById(ID);
    if(!btn){
@@ -198,9 +196,8 @@
      btn.style.cssText='display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;min-height:38px;padding:8px 12px;margin-left:8px;max-width:100%;flex-shrink:0;border-radius:9px;border:1px solid #4eacc7;background:#123e56;color:#fff;font:600 13px system-ui;cursor:pointer';
      btn.addEventListener('click',()=>runLiveSyncV4(btn));
    }
-   if(anchor.nextElementSibling!==btn)anchor.insertAdjacentElement('afterend',btn);
-   const parent=anchor.parentElement;
-   if(parent){parent.style.flexWrap='wrap';parent.style.rowGap='8px';btn.style.marginLeft='0';}
+   if(btn.parentElement!==anchor)anchor.appendChild(btn);
+   btn.style.marginLeft='0';
  }
  let pending=false;
  const observer=new MutationObserver(()=>{if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;mount()})});
