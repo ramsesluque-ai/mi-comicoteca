@@ -137,7 +137,62 @@
       "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-diciembre26",
       "rights": "bibliographic-facts-only",
       "coverUrl": ""
+    },
+    {
+      "id": "ast-202701-80dc7d70abd7",
+      "publisher": "Astiberri",
+      "month": "2027-01",
+      "date": "2027-01-14",
+      "title": "Buscavidas",
+      "series": "Buscavidas",
+      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-enero27",
+      "rights": "bibliographic-facts-only",
+      "coverUrl": ""
+    },
+    {
+      "id": "ast-202701-cfddc4dca95e",
+      "publisher": "Astiberri",
+      "month": "2027-01",
+      "date": "2027-01-14",
+      "title": "Sucesos críticos variados. Volumen 2",
+      "series": "Sucesos críticos variados. Volumen 2",
+      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-enero27",
+      "rights": "bibliographic-facts-only",
+      "coverUrl": ""
+    },
+    {
+      "id": "ast-202701-c61f5723a25a",
+      "publisher": "Astiberri",
+      "month": "2027-01",
+      "date": "2027-01-14",
+      "title": "Woodstock 69. El concierto del siglo",
+      "series": "Woodstock 69. El concierto del siglo",
+      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-enero27",
+      "rights": "bibliographic-facts-only",
+      "coverUrl": ""
+    },
+    {
+      "id": "ast-202701-f639b7ca9974",
+      "publisher": "Astiberri",
+      "month": "2027-01",
+      "date": "2027-01-21",
+      "title": "Gideon Falls. Edición integral. Libro 1",
+      "series": "Gideon Falls. Edición integral. Libro 1",
+      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-enero27",
+      "rights": "bibliographic-facts-only",
+      "coverUrl": ""
+    },
+    {
+      "id": "ast-202701-3bd3ce43cf6a",
+      "publisher": "Astiberri",
+      "month": "2027-01",
+      "date": "2027-01-28",
+      "title": "Eldorado",
+      "series": "Eldorado",
+      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-enero27",
+      "rights": "bibliographic-facts-only",
+      "coverUrl": ""
     }
   ],
-  "lastChecked": "2026-12-01"
+  "lastChecked": "2026-12-08"
 }
