@@ -24,7 +24,7 @@
     for(const r of rows){
       const o=mcMasterOverrideFor(r,over);
       if(!o?.coverUrl)continue;
-      const d={
+      const d={...mcCredits(r,o),gcdId:mcGcdId(r),
         title:o.title||r.title||'',
         publisher:r.publisher||o.publisher||x.publisher||'',
         publicationDate:o.publicationDate||r.publicationDate||'',
@@ -47,11 +47,7 @@
       try{
         if(window.mcRefreshMasterCoverOverlay)await window.mcRefreshMasterCoverOverlay();
         const hit=await exactOverlayCandidate(x);
-        if(hit){
-          MCSearch.ficha=[hit];MCSearch.selectedFicha=0;MCSearch.lastDataOnly=1;
-          mcShowSearch('Resultados: datos y portada',mcSERenderCards(MCSearch.ficha,0,'mcSESelectFicha')+`<div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button><button class="btn primary" onclick="mcAcceptUnified()">Aceptar</button></div>`);
-          return;
-        }
+        if(hit)return baseSearch(hit);
       }catch(e){console.warn('Overlay reconciliado de ficha',e)}
     }
     return baseSearch();

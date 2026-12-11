@@ -48,9 +48,9 @@ function mcScanIndexAliases(index){if(mcScanIndexCache?.source===index)return mc
 }
 function mcScanUseCode(code){const input=$('#scanISBN');if(!input)return;input.value=code;lookupScanISBN()}
 function mcScanISBN(codes){return codes.find(c=>/^97[89]\d{10}$/.test(c))||codes.find(c=>/^\d{9}[\dX]$/.test(c))||''}
-async function mcScanJSON(url){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),9000);try{const r=await fetch(url,{signal:controller.signal,credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
+async function mcScanJSON(url){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5500);try{const r=await fetch(url,{signal:controller.signal,credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
 function mcScanRows(j){return Array.isArray(j)?j:Array.isArray(j?.items)?j.items:[]}
-function mcScanClean(r){const out={};for(const k of ['publisher','catalogHeader','series','volume','stage','startYear','issueNr','issue','title','subtitle','isbn','barcode','ean','upc','format','publicationDate','pages','color','edition','legalDeposit','source','sourceUrl','externalId','masterComicId','masterSourceId','coverUrl','universe','character','arc'])if(r[k]!=null&&!/^(?:-1|null|undefined|nan)$/i.test(String(r[k]).trim()))out[k]=r[k];out.catalogHeader=out.catalogHeader||out.series||out.title||'';out.series=out.series||out.catalogHeader;out.authors=typeof r.authors==='object'&&r.authors?{...r.authors}:{writer:r.writer||'',artist:r.artist||''};return out}
+function mcScanClean(r){const out={};for(const k of ['publisher','catalogHeader','series','volume','stage','startYear','issueNr','issue','title','subtitle','isbn','barcode','ean','upc','format','publicationDate','pages','color','edition','legalDeposit','source','sourceUrl','externalId','masterComicId','masterSourceId','coverUrl','universe','character','arc'])if(r[k]!=null&&!/^(?:-1|null|undefined|nan)$/i.test(String(r[k]).trim()))out[k]=r[k];out.catalogHeader=out.catalogHeader||out.series||out.title||'';out.series=out.series||out.catalogHeader;out.authors={...(r.authors&&!Array.isArray(r.authors)&&typeof r.authors==='object'?r.authors:{}),...mcCredits(r)};return out}
 async function lookupScanISBN(){
  const input=$('#scanISBN'),box=$('#scanResult');if(!input||!box)return;
  const token=++mcScanEpoch,account=typeof DBN==='string'?DBN:'',codes=mcScanCodes(input.value);mcScanResults=[];mcScan=null;
@@ -66,23 +66,29 @@ async function lookupScanISBN(){
    for(const p of paths){try{for(const r of await mcSEChunk(p))add(r,'Maestro España · '+(r.source||'catálogo bibliográfico'))}catch{errors.push('Bloque del Maestro')}}
  }catch{errors.push('Índice del Maestro')}
  try{for(const r of mcScanRows(await mcSEFetchJSON('manual-additions.json')))add(r,'Maestro España · incorporaciones verificadas')}catch{errors.push('Ampliaciones del Maestro')}
- // Exact ISBN lookup only. Do not send UPC/ISSN or private records to a book service.
- const isbn=mcScanISBN(codes);
- if(!results.length&&isbn){
-   try{const k='ISBN:'+isbn,j=await mcScanJSON('https://openlibrary.org/api/books?bibkeys='+encodeURIComponent(k)+'&format=json&jscmd=data'),v=j[k];
-     if(v?.title){const ids=[...(v.identifiers?.isbn_10||[]),...(v.identifiers?.isbn_13||[])];if(ids.some(id=>mcScanCodes(id).some(code=>codes.includes(code))))add({isbn,title:v.title,series:v.title,publisher:v.publishers?.[0]?.name||'',pages:v.number_of_pages||'',publicationDate:v.publish_date||'',coverUrl:v.cover?.large||v.cover?.medium||'',authors:{writer:(v.authors||[]).map(a=>a.name).join(', ')},source:'Open Library',sourceUrl:v.url||''},'Open Library · verificar edición')}
-   }catch{errors.push('Open Library')}
- }
  if(!live())return;
+ box.innerHTML='<p role="status">Comprobando créditos y portada por identificador de edición…</p>';
+ const extras=await mcEnrichEditions({isbn:mcScanISBN(codes)},results.map(item=>({data:item.row,source:item.source})),errors);
+ if(!live())return;
+ extras.forEach(({data,source},i)=>{
+   if(results[i])results[i]={...results[i],row:data,source};
+   else add(data,source);
+ });
  mcScanResults=results;
  box.innerHTML=(results.length?'<div class="notice"><b>'+results.length+' coincidencia(s) por código.</b> Confirma portada, editorial y número antes de añadir. Algunos códigos se repiten entre números.</div>'+results.slice(0,40).map((item,i)=>{
    const r=item.row,label=item.personal?(r.status==='In Collection'?'Ya lo tienes':r.status==='On Wish List'?'En Wishlist':'En tu catálogo'):'Candidato · confirmar edición';
-   return '<div class="scan-found" style="margin:12px 0">'+img(r,'cover scancover')+'<div><div class="small muted">'+esc(item.source)+'</div><b>'+esc(r.catalogHeader||r.series||r.title||'Sin título')+'</b><div>'+esc([r.publisher,r.issueNr?'Nº '+r.issueNr:'',r.title,r.publicationDate].filter(Boolean).join(' · '))+'</div><div class="pill '+(item.personal&&r.status==='In Collection'?'in':'')+'">'+esc(label)+'</div><div class="toolbar">'+(item.personal?'<button class="btn primary" onclick="mcScanOpen('+i+')">Abrir ficha</button>':'<button class="btn primary" onclick="saveScanned(\'In Collection\','+i+')">A colección</button><button class="btn" onclick="saveScanned(\'On Wish List\','+i+')">Wishlist</button>')+'</div></div></div>'
+   return '<div class="scan-found" style="margin:12px 0">'+img(r,'cover scancover')+'<div><div class="small muted">'+esc(item.source)+'</div><b>'+esc(r.catalogHeader||r.series||r.title||'Sin título')+'</b><div>'+esc([r.publisher,r.issueNr?'Nº '+r.issueNr:'',r.title,r.publicationDate].filter(Boolean).join(' · '))+'</div>'+mcCreditHTML(r)+'<div class="pill '+(item.personal&&r.status==='In Collection'?'in':'')+'">'+esc(label)+'</div><div class="toolbar">'+(item.personal?'<button class="btn primary" onclick="mcScanOpen('+i+')">Abrir ficha</button>':'<button class="btn primary" onclick="saveScanned(\'In Collection\','+i+')">A colección</button><button class="btn" onclick="saveScanned(\'On Wish List\','+i+')">Wishlist</button>')+'</div></div></div>'
  }).join(''):'<div class="notice"><b>No se encontró una edición con este código.</b> Busca por cabecera, editorial y número en Maestro o introduce una ficha manualmente. No se creará una ficha vacía.</div>')+(errors.length?'<p class="muted small">Fuentes no disponibles: '+esc([...new Set(errors)].join(', '))+'. La búsqueda puede estar incompleta.</p>':'')+'<div class="toolbar"><button class="btn" onclick="route(\'master\')">Buscar en Maestro</button><button class="btn" onclick="editComic()">Ficha manual</button></div>';
  if(supplementOptions.size){const panel=document.createElement('section');panel.className='card';const h=document.createElement('h3');h.textContent='Este código tiene números con suplemento';panel.append(h);const p=document.createElement('p');p.textContent='Comprueba las 2 o 5 cifras pequeñas de tu ejemplar. Selecciona solo el código completo que coincida con el impreso.';panel.append(p);const list=document.createElement('div');list.className='toolbar';for(const code of [...supplementOptions].sort().slice(0,60)){const button=document.createElement('button');button.type='button';button.className='btn sm';button.textContent=code;button.onclick=()=>mcScanUseCode(code);list.append(button)}panel.append(list);if(supplementOptions.size>60){const note=document.createElement('p');note.textContent='Hay más códigos; introduce el suplemento completo manualmente.';panel.append(note)}box.prepend(panel)}
  window.CoverVault?.hydrate?.();
 }
-function mcScanOpen(i){const item=mcScanResults[i];if(item?.personal&&item.account===(typeof DBN==='string'?DBN:''))return editComic(item.row.id)}
+async function mcScanOpen(i){const item=mcScanResults[i];if(item?.personal&&item.account===(typeof DBN==='string'?DBN:'')){
+ const id=item.row.id;
+ await editComic(id);
+ if(item.account!==(typeof DBN==='string'?DBN:'')||mcEditingId!==id||item!==mcScanResults[i])return;
+ for(const [role,name] of Object.entries(mcCredits(item.row)))mcSetBlank(role,name);
+ toast('Revisa los créditos y pulsa Guardar para conservar los cambios.');
+}}
 async function saveScanned(status,i){
  if(mcScanSaving)return;const item=mcScanResults[i];if(!item||item.personal||!['In Collection','On Wish List'].includes(status)||item.account!==(typeof DBN==='string'?DBN:''))return;
  mcScanSaving=true;try{
@@ -91,7 +97,7 @@ async function saveScanned(status,i){
  const duplicate=rows.find(x=>mcScanExact(x,item.codes)||(r.id&&x.masterSourceId===String(r.id))||(knownIssue&&ckey(x)===ckey(r)&&String(x.issueNr??x.issue??'').trim()===issue));
  if(duplicate){toast('Ya existe una ficha con este código o edición. Revisa su estado.');return editComic(duplicate.id)}
  // Explicit confirmation: external ISBN records often lack a numbered issue.
- if(!knownIssue){await editComic();const fields={publisher:r.publisher,catalogHeader:r.catalogHeader||r.series||r.title,series:r.series||r.title,title:r.title,isbn:mcScanISBN(item.codes),publicationDate:r.publicationDate,pages:r.pages};for(const [key,value] of Object.entries(fields)){const field=document.getElementById('m_'+key);if(field&&value&&!field.value)field.value=String(value)}const statusField=document.getElementById('m_status');if(statusField)statusField.value=status;toast('Confirma los datos e indica el número antes de guardar.');return}
+ if(!knownIssue){await editComic();const fields={...mcCredits(r),coverUrl:r.coverUrl,subtitle:r.subtitle,publisher:r.publisher,catalogHeader:r.catalogHeader||r.series||r.title,series:r.series||r.title,title:r.title,isbn:mcScanISBN(item.codes)||item.codes[0],publicationDate:r.publicationDate,pages:r.pages};for(const [key,value] of Object.entries(fields)){const field=document.getElementById('m_'+key);if(field&&value&&!field.value)field.value=String(value)}const statusField=document.getElementById('m_status');if(statusField)statusField.value=status;toast('Confirma los datos e indica el número antes de guardar.');return}
  if(!window.confirm('¿Añadir esta edición a '+(status==='In Collection'?'tu colección':'Wishlist')+'?'))return;
  const data=mcScanClean(r),isbn=mcScanISBN(item.codes),barcode=item.codes[0];
  const x=cleanComic({...data,id:uuid('c'),status,issueNr:issue,issue,masterSourceId:r.id?String(r.id):'',isbn:data.isbn||isbn,barcode:data.barcode||barcode});

@@ -21,7 +21,7 @@
         try{if(window.CoverVault?.attach&&coverUrl(c)){await mcSEAttachCover(r,c);local=true}}catch(e){console.warn('Portada remota conservada; copia local pendiente',e)}
         if(!local&&coverUrl(c))await keepRemote(r,c);
         try{window.CloudSync?.schedule?.()}catch{}
-        toast(local?'Datos y portada guardados':'Datos y portada aceptados; copia local pendiente');
+        toast(!coverUrl(c)?'Datos guardados sin cambiar la portada':local?'Datos y portada guardados':'Datos y portada aceptados; copia local pendiente');
         await editComic(r.id);
       }catch(e){console.error(e);toast('No se pudo completar la ficha: '+(e?.message||e))}
       finally{busy(false)}
