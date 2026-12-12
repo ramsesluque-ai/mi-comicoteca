@@ -73,7 +73,22 @@ c.mcGcdRequest=async id=>({...id,story_set:[],cover:url});
  assert.equal(first.isbn,'9788418862991');assert.equal(first.writer,'Gene Luen Yang');
  assert.equal(first.artist,'Ivan Reis');assert.match(first.coverUrl,/9788418862991/);
  assert.equal(vm.runInContext('MCSearch.selectedFicha',c),-1);
- assert.equal((await c.mcEnrichEditions({...bat,issueNr:'2'},[],[])).length,0);
+ const archive=["9788418862991","9788418931710","9788418974540","9788419021281","9788418862816","9788419186843","9788419210609"];
+ const images=new Set();
+ for(const [i,isbn] of archive.entries()){
+   const issueNr='Nº 0'+(i+1)+' de 7';
+   const found=await c.mcEnrichEditions({...bat,issueNr},[],[]);
+   assert.equal(found.length,1);assert.equal(found[0].data.isbn,isbn);
+   assert.equal(found[0].data.issueNr,String(i+1));
+   images.add(found[0].data.coverUrl);
+   assert.equal((await c.mcEnrichEditions({isbn},[],[]))[0].data.issueNr,String(i+1));
+ }
+ assert.equal(images.size,7);
+ assert.equal((await c.mcEnrichEditions({...bat,issueNr:'8'},[],[])).length,0);
+ for(const [query,title] of [['Batman Superman','Batman/Superman'],['X-Men','X–Men'],['L Incal','L’Incal'],['Daredevil','Daredevil: ¡Renacer!'],['Ángel & Demonio','Angel / Demonio'],['SpiderMan','Spider-Man'],['ドラゴン','ドラゴン・ボール']]){
+   assert.ok(c.mcTextFilter(query)(title),query);
+ }
+ assert.equal(c.mcTextFilter('Superman')('Batman'),false);
  assert.equal((await c.mcEnrichEditions({...bat,startYear:'2024'},[],[])).length,0);
  const queries=[];
  c.mcGcdRequest=async o=>{

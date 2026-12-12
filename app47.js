@@ -9,7 +9,7 @@
     else if(filters.status)a=a.filter(x=>x.status===filters.status);
     if(filters.priority&&exclude!=='priority')a=a.filter(x=>String(x.priority||'')===String(filters.priority));
     for(const k of fields){if(k===exclude||!filters[k])continue;a=a.filter(x=>String(x[k]??'')===String(filters[k]))}
-    if(filters.q){const q=norm(filters.q);a=a.filter(x=>norm([x.publisher,x.series,x.catalogHeader,x.volume,x.stage,x.startYear,x.issueNr,x.title,x.subtitle,x.group,x.arc,x.isbn].join(' ')).includes(q))}
+    if(filters.q){const q=mcTextFilter(filters.q);a=a.filter(x=>q([x.publisher,x.series,x.catalogHeader,x.volume,x.stage,x.startYear,x.issueNr,x.title,x.subtitle,x.group,x.arc,x.isbn].join(' ')))}
     return a;
   }
   function linkedSelect(base,field,label,wish=false){

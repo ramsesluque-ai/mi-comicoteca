@@ -9,7 +9,12 @@ const MCMasterData={base:'./master-data/',index:null,overrides:null,isbnIndex:nu
 
 function mcSENorm(v){return norm(String(v??''));}
 function mcSECode(v){return String(v??'').replace(/[^0-9Xx]/g,'').toUpperCase();}
-function mcSEIssue(v){const s=String(v??'').trim().toLowerCase().replace(/[º°]/g,'').replace(/\s+/g,'');if(/^0*\d+$/.test(s))return String(parseInt(s,10));return s.replace(/^0+(?=\d)/,'')}
+function mcSEIssue(v){
+ const raw=String(v??'').trim().toLowerCase();
+ const match=raw.match(/^(?:#|n(?:[.º°o]|úm(?:ero)?\.?|um(?:ero)?\.?)*)?\s*0*(\d+[a-z]?)(?:\s+de\s+\d+)?$/i);
+ if(match)return match[1];
+ return raw.replace(/[º°]/g,'').replace(/\s+/g,'').replace(/^0+(?=\d)/,'');
+}
 function mcSEIssueExact(a,b){return !!mcSEIssue(a)&&mcSEIssue(a)===mcSEIssue(b)}
 function mcSETokens(v){
  const stop=new Set(['de','del','la','el','los','las','y','e','vol','volumen','serie','etapa','ediciones']);
@@ -18,6 +23,7 @@ function mcSETokens(v){
   .replace(/[^a-z0-9]+/g,' ').split(/\s+/).filter(x=>x&&x.length>1&&!stop.has(x));
 }
 function mcSESeriesScore(a,b){
+ const key=mcTitleKey(a);if(key&&key===mcTitleKey(b))return 1;
  const A=[...new Set(mcSETokens(a))],B=[...new Set(mcSETokens(b))];
  if(!A.length||!B.length)return 0;
  const inter=A.filter(x=>B.includes(x)).length;
@@ -215,23 +221,47 @@ const mcAstroBooks=[
   translator:'Francisco San Rafael',sourceUrl:'https://www.ecccomics.com/ComunicadosNovedades/201504Novedades.pdf#page=41'}
 ].map(d=>({publisher:'ECC',writer:'Kurt Busiek',artist:'Brent Anderson',issueNr:'[nn]',
  series:d.title,startYear:d.publicationDate.slice(0,4),coverUrl:mcSpanishImage(d.isbn),...d}));
-const mcEditionIndex=new Map([...mcAstroBooks,{
- title:'Batman/Superman: El archivo de mundos',series:'Batman/Superman: El archivo de mundos',
- issueNr:'1',publisher:'ECC',startYear:'2021',publicationDate:'2021-10-05',isbn:'9788418862991',
- writer:'Gene Luen Yang',artist:'Ivan Reis',format:'Grapa',pages:'24',color:'Color',
- sourceUrl:'https://www.ecccomics.com/ComunicadosNovedades/COMUNICADO_OCTUBRE_2021_LectoresPrensa01021.pdf#page=9',
- coverUrl:'https://ifaralibros.es/wp-content/uploads/9788418862991.jpg'
-}].map(d=>[d.isbn,d]));
+// ECC miniseries, issues 1–7 only. Each ISBN has its own image and credits.
+const mcArchiveBooks=[
+ ['9788418862991','2021-10-05','Ivan Reis'],
+ ['9788418931710','2021-11-09','Ivan Reis'],
+ ['9788418974540','2021-12-14','Ivan Reis'],
+ ['9788419021281','2022-01-18','Steve Lieber; Kyle Hotz; Emanuela Lupacchino; Darick Robertson'],
+ ['9788418862816','2022-02-08','Ivan Reis'],
+ ['9788419186843','2022-03-08','Francesco Francavilla; Ivan Reis; Paul Pelletier'],
+ ['9788419210609','2022-04-12','Paul Pelletier']
+].map(([isbn,publicationDate,artist],i)=>{
+ const title='Batman/Superman: El archivo de mundos',issueNr=String(i+1);
+ const slug='batman-superman-el-archivo-de-mundos-num-'+issueNr+'-de-7';
+ const coverUrl=i===0?'https://ifaralibros.es/wp-content/uploads/9788418862991.jpg':
+   'https://images.librotea.com/uploads/media/'+publicationDate.replaceAll('-','/')+'/'+slug+(i===4?'.jpg':'.jpeg');
+ return {title,series:title,issueNr,publisher:'ECC',startYear:'2021',publicationDate,isbn,
+   writer:'Gene Luen Yang',artist,format:'Grapa',pages:i===5?'64':'24',color:'Color',
+   ...(i>=3?{translator:'Francisco San Rafael Simó',cover_artist:i===5?'Rodolfo Migliari':'Danny Miki; Ivan Reis; Sabine Rich'}:{}),
+   sourceUrl:'https://librotea.eldiario.es/libros/'+slug,coverUrl};
+});
+const mcEditionIndex=new Map([...mcAstroBooks,...mcArchiveBooks].map(d=>[d.isbn,d]));
 function mcEditionOptions(q,isbn){
  if(isbn)return mcEditionIndex.has(isbn)?[mcEditionIndex.get(isbn)]:[];
  if(!q)return [];
  return [...mcEditionIndex.values()].filter(d=>mcSECanonPub(q.publisher)===d.publisher&&
    mcTitleKey(q.title)===mcTitleKey(d.series)&&
    (mcUnnumbered(d.issueNr)?(!q.issue||q.issue==='0'||mcUnnumbered(q.issue)):
-     mcSEIssueExact(q.issue,d.issueNr)&&(!q.year||q.year===d.startYear)));
+     mcSEIssueExact(q.issue,d.issueNr)&&(!q.year||q.year===d.startYear||q.year===d.publicationDate.slice(0,4))));
 }
+// Search keys only. Never change record identity, stored values or ISBN validation.
 function mcTitleKey(s){
- return String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+ return String(s??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase()
+   .replace(/[’'‘\u00ad]/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+function mcTextFilter(input){
+ const key=mcTitleKey(input),literal=mcSENorm(input);
+ const compact=key.replaceAll(' ','');
+ return value=>{
+   if(!key)return mcSENorm(value).includes(literal);
+   const text=mcTitleKey(value);
+   return text.includes(key)||(compact.length>=4&&text.replaceAll(' ','').includes(compact));
+ };
 }
 function mcEditionQuery(x){
  const title=String(x.catalogHeader||x.series||x.title||'').trim(),publisher=String(x.publisher||'').trim();
@@ -258,7 +288,7 @@ async function mcTitleBooks(q,errors){
  const numbered=issue&&issue!=='0'&&!mcUnnumbered(issue);
  const name=numbered?title+' '+issue:title;
  const pub=mcSECanonPub(publisher);
- const terms=[...new Set([name,mcPlainSeries(title)])].filter(Boolean);
+ const terms=[...new Set([name,mcPlainSeries(title),mcTitleKey(title)])].filter(Boolean);
  const groups=await Promise.all(['Google Books','Open Library'].map(async source=>{
    const ol=source==='Open Library',out=[];
    try{
@@ -395,7 +425,7 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
 
 // When there is no edition identifier, keep series matches separate for review.
 async function mcGcdByNumber(x,errors){
- const series=String(x.catalogHeader||x.series||'').trim(),n=String(x.issueNr??x.issue??'').trim();
+ const series=String(x.catalogHeader||x.series||'').trim(),n=mcSEIssue(x.issueNr??x.issue);
  if(!series||!n||x.isbn||!x.publisher)return [];
  try{
    const term=/^[\p{L}\p{N}][\p{L}\p{N} .,:¡!¿?&'()–-]{0,119}$/u.test(series)?series:mcPlainSeries(series);
@@ -445,7 +475,7 @@ function mcIssueLabel(v){return mcUnnumbered(v)?'Tomo único':v!=null&&v!==''?'N
 // An explicit zero takes precedence. Only a single-edition identifier or a
 // complete series, publisher and year may suggest an unnumbered volume.
 async function mcUnnumberedCandidates(x,context={}){
- const isbn=mcBookCode(x),name=v=>mcSETokens(v).join(' '),series=name(x.catalogHeader||x.series||x.title);
+ const isbn=mcBookCode(x),name=v=>mcTitleKey(v),series=name(x.catalogHeader||x.series||x.title);
  if(String(x.isbn||'').trim()&&!isbn)return [];
  if(!isbn&&(!series||!x.publisher||!x.startYear))return [];
  const q={...x,issueNr:'[nn]',issue:'[nn]',catalogHeader:x.catalogHeader||x.series||x.title,isbn:isbn||''};

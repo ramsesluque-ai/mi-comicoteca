@@ -35,7 +35,7 @@ renderMaster=async function(){
  const token=++state.serial;
  const pub=document.getElementById('mpub')?.value||'';
  state.publisher=pub;filters.publisher=pub;
- const q=normalize(document.getElementById('mq')?.value||'');state.q=q;filters.q=q;
+ const q=normalize(document.getElementById('mq')?.value||'');state.q=q;filters.q=q;const textMatch=mcTextFilter(q);
  const idx=await mcSEMasterIndex();
  if(token!==state.serial)return;
  const hint=document.getElementById('mc-master-filter-hint');
@@ -43,7 +43,7 @@ renderMaster=async function(){
 
  if(!pub){
    document.querySelectorAll('[data-master-filter]').forEach(el=>{el.innerHTML=option('',{catalogHeader:'Todas las cabeceras',volume:'Todos los volúmenes',stage:'Todas las etapas',startYear:'Todos los años'}[el.dataset.masterFilter],'');el.disabled=true;});
-   const list=(idx.publishers||[]).filter(p=>!q||mcSENorm(p.publisher).includes(mcSENorm(q))).sort((a,b)=>(b.priority-a.priority)||b.issues-a.issues);
+   const list=(idx.publishers||[]).filter(p=>!q||textMatch(p.publisher)).sort((a,b)=>(b.priority-a.priority)||b.issues-a.issues);
    const per=36,pages=Math.max(1,Math.ceil(list.length/per));state.page=Math.min(state.page,pages);
    const slice=list.slice((state.page-1)*per,state.page*per);
    body.innerHTML='<p class="mc-master-help">Selecciona una editorial para ver las colecciones en formato de fichas.</p><div class="mc-master-publishers">'+slice.map(p=>'<button type="button" class="mc-master-publisher" data-master-publisher="'+esc(p.publisher)+'"><strong>'+esc(p.publisher)+'</strong><small>'+p.series.toLocaleString('es-ES')+' series · '+p.issues.toLocaleString('es-ES')+' números</small></button>').join('')+'</div>'+pager(list.length,pages);
@@ -69,7 +69,7 @@ renderMaster=async function(){
  let filtered=rows.filter(r=>{
    // Quarantine unverified ECC 2019 grouping; preserve source records for later reconciliation.
    if(mcSENorm(r.publisher)==='ecc'&&mcSENorm(r.catalogHeader||r.series)==='1st issue special'&&String(r.startYear||'')==='2019')return false;
-   if(q&&!mcSENorm([r.publisher,r.catalogHeader,r.series,r.title,r.isbn,r.issueNr].join(' ')).includes(mcSENorm(q)))return false;
+   if(q&&!textMatch([r.publisher,r.catalogHeader,r.series,r.title,r.isbn,r.issueNr].join(' ')))return false;
    return checks.every(([field,prop])=>!state[prop]||normalize(r[field])===state[prop]);
  });
 
@@ -121,7 +121,7 @@ renderMaster=async function(){
    if(mcSENorm(r.publisher)!==mcSENorm(pub))continue;
    const name=String(r.catalogHeader||r.series||'').trim();
    if(!name||existingNames.has(mcSENorm(name)))continue;
-   if(q&&!mcSENorm([r.publisher,name,r.title,r.isbn,r.issueNr].join(' ')).includes(mcSENorm(q)))continue;
+   if(q&&!textMatch([r.publisher,name,r.title,r.isbn,r.issueNr].join(' ')))continue;
    if(state.header||state.volume||state.stage||state.year)continue;
    const key=ckey(r);
    if(!missing.has(key))missing.set(key,{sample:r,count:0,cover:null});
