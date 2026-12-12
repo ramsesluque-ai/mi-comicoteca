@@ -187,27 +187,59 @@ test('tracked local deletion preserves recoverable metadata and original ancesto
 
 
 test('editing a linked comic preserves its master identity and resets proof only for a replacement cover',async()=>{
- const source=fs.readFileSync(path.join(root,'app8.js'),'utf8');
- const line=source.split('\n').find(x=>x.startsWith('saveComic=async function(id,mode='));assert.ok(line);
+
  const original={id:'personal-1',masterComicId:'11111111-1111-4111-8111-111111111111',masterSourceId:'static-86',issueNr:'86',coverKey:'old-key',coverSha256:'a'.repeat(64),coverSyncPending:true,coverSyncedAt:'old-ack',coverSourceUrl:'https://example.test/old.jpg'};
  for(const replacement of ['', 'https://example.test/new.jpg']){
   let saved;
   const ctx={saveComic:null,getStore:async()=>original,val:k=>k==='issueNr'?'86':k==='coverUrl'?replacement:'',cleanComic:r=>r,document:{getElementById:()=>null},allStore:async()=>[],putStore:async(_,r)=>{saved=r},window:{},toast:()=>{}};
-  vm.runInNewContext(line,ctx);await ctx.saveComic(original.id,'stay');
+  loadComicEditor(ctx);await ctx.saveComic(original.id,'stay');
   assert.equal(saved.masterComicId,original.masterComicId);assert.equal(saved.masterSourceId,original.masterSourceId);
   assert.equal(saved.coverKey,replacement?'':original.coverKey);assert.equal(saved.coverSha256,replacement?'':original.coverSha256);assert.equal(saved.coverSyncedAt,replacement?'':original.coverSyncedAt);assert.equal(saved.coverSyncPending,!replacement);
  }
 });
 
 test('individual universe and character save leaves unchanged historical and private cover fields byte-for-byte intact',async()=>{
- const source=fs.readFileSync(path.join(root,'app8.js'),'utf8');
- const line=source.split('\n').find(x=>x.startsWith('saveComic=async function(id,mode='));assert.ok(line);
+
  for(const cover of [{},{coverUrl:'https://example.test/linked.jpg'},{cover_url:'https://example.test/legacy.jpg'},{coverKey:'private-hash',coverSha256:'a'.repeat(64),coverSourceUrl:'https://example.test/source.jpg'}]){
   const original={id:'classification-1',issueNr:'42',universe:'Marvel',character:'Lobezno',...cover};
   let saved;const values={issueNr:'42',universe:'DC',character:'Batman',coverUrl:cover.coverUrl||cover.cover_url||''};
   const ctx={saveComic:null,getStore:async()=>original,val:k=>values[k]||'',cleanComic:r=>({...r,coverUrl:r.coverUrl||r.cover_url||''}),document:{getElementById:()=>({})},allStore:async()=>[],putStore:async(_,r)=>{saved=r},window:{},toast:()=>{}};
-  vm.runInNewContext(line,ctx);await ctx.saveComic(original.id,'stay');
+  loadComicEditor(ctx);await ctx.saveComic(original.id,'stay');
   assert.equal(saved.universe,'DC');assert.equal(saved.character,'Batman');
   assert.deepEqual(JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(saved).filter(([k])=>/^cover/i.test(k))))),cover);
+ }
+});
+
+// Exercise the complete scanner and editor scripts regardless of their line breaks.
+function loadComicEditor(ctx){
+ ctx.window.addEventListener=()=>{};
+ ctx.localStorage=storage({});
+ ctx.editComic=async()=>{};
+ ctx.document.querySelector=()=>null;
+ vm.createContext(ctx);
+ for(const name of ['app6.js','app8.js'])vm.runInContext(fs.readFileSync(path.join(root,name),'utf8'),ctx,{filename:name});
+ assert.equal(typeof ctx.saveComic,'function');
+}
+test('scanned single volume keeps its code, credits and cover across repeated saves',async()=>{
+ for(const downloadable of [false,true]){
+  const isbn='9788415748571',url='https://example.test/scan.jpg';
+  const draft={id:'scan-1',isbn,barcode:isbn,masterSourceId:'gcd_1171656',issueNr:'Único',publicationDate:'2013-02',writer:'Grant Morrison',coverUrl:url,status:'In Collection'};
+  let saved;
+  const ctx={saveComic:null,getStore:async()=>saved,val:k=>draft[k]||'',cleanComic:r=>r,document:{getElementById:()=>null},allStore:async()=>saved?[saved]:[],putStore:async(_,r)=>{saved=r},window:{},toast:()=>{},busy:()=>{},DBN:'test',console:{warn(){}},
+   CoverVault:{attach:async(r,u,opts)=>{
+    if(!downloadable)throw Error('Image link only');
+    saved={...await opts.beforeSave(),coverUrl:'',coverKey:'private',coverSourceUrl:u};return saved;
+   }}};
+  loadComicEditor(ctx);
+  const editor={};ctx.document.querySelector=()=>editor;ctx.draft=draft;
+  vm.runInContext('mcScanDrafts.set(document.querySelector(".mc-comic-editor"),draft)',ctx);
+  for(let i=0;i<2;i++){
+   await ctx.saveComic(draft.id,'stay');
+   assert.equal(saved.isbn,isbn);assert.equal(saved.barcode,isbn);
+   assert.equal(saved.authors.writer,draft.writer);assert.equal(saved.masterSourceId,draft.masterSourceId);
+   assert.equal(saved.publicationDate,draft.publicationDate);assert.equal(saved.status,draft.status);
+   assert.equal(saved.coverSourceUrl,url);
+   if(downloadable)assert.equal(saved.coverKey,'private');else assert.equal(saved.coverUrl,url);
+  }
  }
 });
