@@ -20,10 +20,116 @@ async function renderCovers(){const r=await allStore('comics'),q=norm($('#cq')?.
 async function ensureMasterSeed(){let m=await allStore('master');if(m.length)return m;const c=await allStore('comics');if(!c.length)return [];busy(true,'Reconstruyendo Maestro…');try{m=c.map(mcMasterRecord);await bulkPut('master',m);toast('Maestro recuperado: '+m.length.toLocaleString('es-ES')+' referencias');return m}finally{busy(false)}}
 async function masterView(){const m=await ensureMasterSeed();return head('Maestro','Catálogo maestro separado de tu colección.')+`<div class="panel"><div class="filters"><input id="mq" placeholder="Buscar cabecera, título, ISBN…">${filtOpts(m,'publisher','Todas las editoriales',filters.publisher)}${filtOpts(m,'catalogHeader','Todas las cabeceras',filters.catalogHeader)}${filtOpts(m,'volume','Todos los volúmenes',filters.volume)}${filtOpts(m,'stage','Todas las etapas',filters.stage)}${filtOpts(m,'startYear','Todos los años',filters.startYear)}<label class="checkline"><input id="hideOwned" type="checkbox"> Ocultar ya presentes</label></div><div class="notice oknotice"><b>Maestro activo:</b> ${m.length.toLocaleString('es-ES')} referencias recuperadas. Seguiremos ampliándolo con series externas que falten.</div><div id="masterbody"></div></div>`}
 async function renderMaster(){const m=await ensureMasterSeed(),c=await allStore('comics'),owned=new Set(c.map(ckey)),q=norm($('#mq')?.value||'');let a=m.filter(x=>(!q||norm([x.publisher,x.catalogHeader,x.series,x.title,x.isbn].join(' ')).includes(q)));for(const k of ['publisher','catalogHeader','volume','stage','startYear'])if(filters[k])a=a.filter(x=>String(x[k]??'')===String(filters[k]));const g={};a.forEach(x=>{const k=ckey(x);g[k]??={sample:x,count:0,cover:''};g[k].count++;if(!g[k].cover&&x.coverUrl)g[k].cover=x.coverUrl});let arr=Object.entries(g).filter(([k])=>!$('#hideOwned')?.checked||!owned.has(k)).sort((a,b)=>clabel(a[1].sample).localeCompare(clabel(b[1].sample),'es',{numeric:true}));const size=24,pages=Math.max(1,Math.ceil(arr.length/size));page=Math.min(page,pages);arr=arr.slice((page-1)*size,page*size);$('#masterbody').innerHTML=`<div class="master-grid master-grid-large">${arr.map(([k,x])=>`<article class="master-card master-card-large" onclick="openMasterCollection('${encodeURIComponent(k)}')">${img({...x.sample,coverUrl:x.cover},'cover mastercover')}<div class="master-content"><div class="record-kicker">${esc(x.sample.publisher)} · ${esc([x.sample.volume,x.sample.stage,x.sample.startYear].filter(Boolean).join(' · '))}</div><div class="title">${esc(x.sample.catalogHeader||x.sample.series)}</div><div class="master-meta">${x.count} números ${owned.has(k)?'<span class="pill in">En tu catálogo</span>':''}</div></div></article>`).join('')}</div><div class="pager"><span>${Object.keys(g).length.toLocaleString('es-ES')} colecciones · Página ${page}/${pages}</span><span><button class="btn sm" ${page<=1?'disabled':''} onclick="page--;renderMaster()">Anterior</button> <button class="btn sm" ${page>=pages?'disabled':''} onclick="page++;renderMaster()">Siguiente</button></span></div>`;bindFilters(renderMaster);$('#mq').oninput=()=>{page=1;renderMaster()};$('#hideOwned').onchange=()=>{page=1;renderMaster()}}
-function scannerView(){return head('Escanear','Escanea ISBN/EAN con la cámara o introdúcelo manualmente.')+`<div class="scan-layout"><div class="card"><video id="scanVideo" class="scan-video" playsinline muted></video><div class="toolbar"><button class="btn primary" onclick="startScanner()">Abrir cámara</button><button class="btn" onclick="stopScanner()">Cerrar</button></div><label class="btn">Fotografiar código<input type="file" accept="image/*" capture="environment" class="hidden" onchange="mcScanPhoto(this)"></label><p id="scanSupport" class="muted small"></p></div><div class="card"><div class="field"><label>ISBN / EAN</label><input id="scanISBN" inputmode="numeric" placeholder="ISBN, EAN o UPC"></div><button class="btn primary" style="margin-top:10px" onclick="lookupScanISBN()">Buscar datos</button><div id="scanResult" style="margin-top:16px"></div></div></div>`}
-async function startScanner(){stopScanner();const v=$('#scanVideo'),s=$('#scanSupport');try{mcStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}});v.srcObject=mcStream;await v.play();if('BarcodeDetector'in window){const supported=await BarcodeDetector.getSupportedFormats(),formats=['ean_13','ean_8','upc_a','upc_e','code_128'].filter(x=>supported.includes(x));if(!formats.length){stopScanner();s.textContent='No hay formatos compatibles. Introduce el código manualmente.';return}s.textContent='Detector activo';const d=new BarcodeDetector({formats});const loop=async()=>{if(!mcStream)return;try{const z=await d.detect(v);const valid=z.filter(x=>mcScanCodes(x.rawValue).length);if(valid.length===1&&v.isConnected&&v.srcObject===mcStream){$('#scanISBN').value=valid[0].rawValue;stopScanner();if(/^97[89]/.test(valid[0].rawValue))lookupScanISBN();else s.textContent='Código leído. Añade el suplemento si existe y pulsa Buscar datos.';return}}catch{}mcRAF=requestAnimationFrame(loop)};loop()}else s.textContent='La cámara está activa, pero este navegador no permite lectura automática. Introduce el ISBN manualmente.'}catch{s.textContent='No se pudo abrir la cámara. Revisa el permiso del navegador.'}}
-function stopScanner(){if(mcRAF)cancelAnimationFrame(mcRAF);mcRAF=null;if(mcStream){mcStream.getTracks().forEach(t=>t.stop());mcStream=null}const v=$('#scanVideo');if(v)v.srcObject=null}
-
+function scannerView(){return head('Escanear','Escanea ISBN/EAN con la cámara o introdúcelo manualmente.')+`<div class="scan-layout"><div class="card"><video id="scanVideo" class="scan-video" playsinline muted></video><div class="toolbar"><button class="btn primary" onclick="startScanner()">Abrir cámara</button><button class="btn" onclick="stopScanner()">Cerrar</button></div><label class="btn">Fotografiar código<input type="file" accept="image/*" capture="environment" class="hidden" onchange="mcScanPhoto(this)"></label><label class="btn">Elegir foto<input type="file" accept="image/*" class="hidden" onchange="mcScanPhoto(this)"></label><p id="scanSupport" role="status" class="muted small"></p></div><div class="card"><div class="field"><label>ISBN / EAN</label><input id="scanISBN" inputmode="numeric" placeholder="ISBN, EAN o UPC"></div><button class="btn primary" style="margin-top:10px" onclick="stopScanner();lookupScanISBN()">Buscar datos</button><div id="scanResult" style="margin-top:16px"></div></div></div>`}
+let mcCameraRun=0;
+function mcResetScan(){
+ ++mcScanEpoch;mcScanResults=[];mcScan=null;
+ const result=$('#scanResult'),field=$('#scanISBN');
+ if(result)result.textContent='';
+ if(field)field.value='';
+}
+async function mcDetector(){
+ try{
+   if(typeof window.BarcodeDetector!=='function')return null;
+   const supported=await window.BarcodeDetector.getSupportedFormats();
+   const formats=['ean_13','ean_8','upc_a','upc_e','code_128'].filter(f=>supported.includes(f));
+   return formats.includes('ean_13')?new window.BarcodeDetector({formats}):null;
+ }catch{return null}
+}
+function mcReadCode(code,s){
+ const field=$('#scanISBN');if(!s.isConnected||!field)return;
+ stopScanner();field.value=code;
+ if(/^97[89]/.test(code)){s.textContent='Código leído. Buscando la edición…';lookupScanISBN().finally(()=>{if(field.value===code&&s.isConnected)s.textContent='Código leído: '+code})}
+ else s.textContent='Código leído. Si hay 2 o 5 cifras pequeñas a la derecha, añádelas antes de pulsar «Buscar datos».';
+}
+function stopScanner(){
+ ++mcCameraRun;
+ if(mcRAF)cancelAnimationFrame(mcRAF);mcRAF=null;
+ if(mcStream){mcStream.getTracks().forEach(t=>t.stop());mcStream=null}
+ const v=$('#scanVideo');if(v)v.srcObject=null;
+ const status=$('#scanSupport');if(status)status.textContent='';
+}
+async function mcDecodeFrame(source,detector,live,active,vertical=false){
+ const width=source.videoWidth||source.naturalWidth||source.width,height=source.videoHeight||source.naturalHeight||source.height;
+ if(!width||!height)return [];
+ const valid=code=>!!mcScanCodes(code).length;
+ if(detector){
+   try{
+     const native=[...new Set((await detector.detect(source)).map(r=>r.rawValue).filter(valid))];
+     if(native.length||!active())return native;
+   }catch{}
+ }
+ const {scanRows}=await import('./assets/scan-zxing-023.js');
+ if(!active())return [];
+ const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
+ if(!ctx)throw Error('canvas');
+ const codes=new Set();
+ try{
+   // Bound the canvas even for large phone photos. Scan horizontal and vertical bars.
+   for(const angle of live?[vertical?90:0]:[0,90,-12,12,78,102]){
+     if(!active())return [];
+     const sideways=angle>45,w=sideways?height:width,h=sideways?width:height;
+     const scale=Math.min(1,(live?960:1700)/Math.max(w,h));
+     canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+     ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+     ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(angle*Math.PI/180);
+     ctx.drawImage(source,-width*scale/2,-height*scale/2,width*scale,height*scale);
+     const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+     for(const code of scanRows(data,live?13:45,valid))codes.add(code);
+     if(live||codes.size>1||(codes.size&&angle!==0))break;
+     await new Promise(resolve=>setTimeout(resolve,0));
+   }
+   return [...codes];
+ }finally{canvas.width=canvas.height=1}
+}
+async function startScanner(){
+ stopScanner();mcResetScan();
+ const v=$('#scanVideo'),s=$('#scanSupport'),run=mcCameraRun;
+ const active=()=>run===mcCameraRun&&v?.isConnected&&s?.isConnected;
+ if(!active())return;
+ if(!navigator.mediaDevices?.getUserMedia){s.textContent='Usa «Fotografiar código» o «Elegir foto».';return}
+ s.textContent='Abriendo cámara…';
+ try{
+   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+   if(!active()){stream.getTracks().forEach(t=>t.stop());return}
+   mcStream=stream;v.srcObject=stream;await v.play();
+   const detector=await mcDetector();
+   if(!active())return;
+   s.textContent='Centra el código completo y mantén el móvil quieto.';
+   let last=-1000,frames=0;
+   const loop=async time=>{
+     if(!active()){if(mcStream===stream)stopScanner();return}
+     if(v.readyState>=2&&time-last>=320){
+       last=time;
+       try{
+         const codes=await mcDecodeFrame(v,detector,true,active,++frames%3===0);
+         if(!active())return;
+         if(codes.length===1){mcReadCode(codes[0],s);return}
+         if(codes.length>1)s.textContent='Enfoca solo un código de barras.';
+       }catch{if(active()){stopScanner();s.textContent='No se pudo iniciar el lector. Prueba «Fotografiar código» o recarga la página.'}return}
+     }
+     if(active())mcRAF=requestAnimationFrame(loop);
+   };
+   mcRAF=requestAnimationFrame(loop);
+ }catch{if(active()){stopScanner();s.textContent='Revisa el permiso de cámara o usa «Fotografiar código» o «Elegir foto».'}}
+}
+window.addEventListener('pagehide',stopScanner);
+async function mcScanPhoto(input){
+ const f=input.files?.[0],box=$('#scanSupport');if(!f||!box)return;
+ input.value='';stopScanner();mcResetScan();
+ const run=mcCameraRun,active=()=>run===mcCameraRun&&box.isConnected;
+ box.textContent='Leyendo la fotografía…';
+ const image=new Image(),url=URL.createObjectURL(f);
+ try{
+   await new Promise((ok,fail)=>{image.onload=ok;image.onerror=fail;image.src=url});
+   if(!active())return;
+   const codes=await mcDecodeFrame(image,await mcDetector(),false,active);
+   if(!active())return;
+   if(codes.length===1){mcReadCode(codes[0],box);return}
+   box.textContent=codes.length?'Hay varios códigos. Fotografía uno solo.':'No se ha leído el código. Acércate, evita reflejos y deja un margen blanco a ambos lados de las barras.';
+ }catch{if(active())box.textContent=image.naturalWidth?'No se pudo cargar el lector. Comprueba la conexión y vuelve a intentarlo.':'No se pudo abrir la imagen. Prueba con una foto JPEG o PNG.'}
+ finally{URL.revokeObjectURL(url);image.removeAttribute('src')}
+}
 // Scanner: exact identifiers only; never infer issue number from a supplement.
 let mcScanResults=[],mcScanEpoch=0,mcScanSaving=false;
 function mcScanCodes(value){
@@ -103,11 +209,6 @@ async function saveScanned(status,i){
  const x=cleanComic({...data,id:uuid('c'),status,issueNr:issue,issue,masterSourceId:r.id?String(r.id):'',isbn:data.isbn||isbn,barcode:data.barcode||barcode});
  await putStore('comics',x);toast('Ficha creada');await editComic(x.id)
  }catch(e){toast('No se pudo guardar: '+String(e.message||e))}finally{mcScanSaving=false}
-}
-async function mcScanPhoto(input){
- const f=input.files?.[0],box=$('#scanSupport');if(!f||!box)return;
- if(!('BarcodeDetector' in window)){box.textContent='Este navegador no permite detectar códigos en fotografías. Introduce los dígitos manualmente.';return}
- try{const bitmap=await createImageBitmap(f);try{const supported=await BarcodeDetector.getSupportedFormats(),formats=['ean_13','ean_8','upc_a','upc_e','code_128'].filter(x=>supported.includes(x));if(!formats.length)throw Error('No hay formatos compatibles');const found=await new BarcodeDetector({formats}).detect(bitmap);const valid=found.filter(x=>mcScanCodes(x.rawValue).length);if(valid.length!==1){box.textContent='No se ha identificado un único código válido. Repite la foto o introduce los dígitos.';return}if(!box.isConnected)return;$('#scanISBN').value=valid[0].rawValue;box.textContent='Código leído. Si hay un suplemento de 2 o 5 cifras, añádelo manualmente antes de buscar.';if(!/^97[89]/.test(valid[0].rawValue))return;await lookupScanISBN()}finally{bitmap.close()}}catch{box.textContent='No se pudo leer la fotografía. Intenta con buena luz o introduce el código.'}finally{input.value=''}
 }
 async function route(v){stopScanner();current=v;page=1;filters={};masterCollection=null;setNav(v);await render()}
 async function render(){let h='';if(current==='dashboard')h=await dashboard();if(current==='catalog')h=await catalogView(false);if(current==='wishlist')h=await catalogView(true);if(current==='series')h=await seriesView();if(current==='master')h=await masterView();if(current==='covers')h=await coversView();if(current==='scanner')h=scannerView();if(current==='purchases')h=await purchasesView();if(current==='quality')h=await quality();if(current==='stats')h=await stats();if(current==='backup')h=await backupView();if(current==='contacto')h=typeof contactoView==='function'?contactoView():head('Contacta con nosotros','Escríbenos a contacto@micomicteca.es');$('#view').innerHTML=h;if(current==='catalog')await renderCat(false);if(current==='wishlist')await renderCat(true);if(current==='series')await renderSeries();if(current==='master')await renderMaster();if(current==='covers')await renderCovers()}
