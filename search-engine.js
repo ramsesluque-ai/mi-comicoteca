@@ -200,7 +200,7 @@ function mcSpanishImage(isbn){
  return 'https://imagessl1.casadellibro.com/a/l/s7/'+isbn.slice(-2)+'/'+isbn+'.webp';
 }
 // Keep verified editions distinct, including reprints with identical cover art.
-const mcEditionIndex=new Map([
+const mcAstroBooks=[
  {title:'Astro City: Puertas abiertas',isbn:'9788416070220',publicationDate:'2014-02-28',pages:'160',
   translator:'Francisco San Rafael Simó',format:'Cartoné',
   sourceUrl:'https://latam.casadellibro.com/libro-astro-city-puertas-abiertas/9788416070220/2254411'},
@@ -213,13 +213,22 @@ const mcEditionIndex=new Map([
   sourceUrl:'https://www.casadellibro.com/libro-astro-city-vidas-privadas/9788416374106/2495955'},
  {title:'Astro City: Confesión',isbn:'9788416374595',publicationDate:'2015',pages:'208',format:'Cartoné',color:'Color',
   translator:'Francisco San Rafael',sourceUrl:'https://www.ecccomics.com/ComunicadosNovedades/201504Novedades.pdf#page=41'}
-].map(d=>[d.isbn,{publisher:'ECC',writer:'Kurt Busiek',artist:'Brent Anderson',issueNr:'[nn]',
- series:d.title,startYear:d.publicationDate.slice(0,4),coverUrl:mcSpanishImage(d.isbn),...d}]));
+].map(d=>({publisher:'ECC',writer:'Kurt Busiek',artist:'Brent Anderson',issueNr:'[nn]',
+ series:d.title,startYear:d.publicationDate.slice(0,4),coverUrl:mcSpanishImage(d.isbn),...d}));
+const mcEditionIndex=new Map([...mcAstroBooks,{
+ title:'Batman/Superman: El archivo de mundos',series:'Batman/Superman: El archivo de mundos',
+ issueNr:'1',publisher:'ECC',startYear:'2021',publicationDate:'2021-10-05',isbn:'9788418862991',
+ writer:'Gene Luen Yang',artist:'Ivan Reis',format:'Grapa',pages:'24',color:'Color',
+ sourceUrl:'https://www.ecccomics.com/ComunicadosNovedades/COMUNICADO_OCTUBRE_2021_LectoresPrensa01021.pdf#page=9',
+ coverUrl:'https://ifaralibros.es/wp-content/uploads/9788418862991.jpg'
+}].map(d=>[d.isbn,d]));
 function mcEditionOptions(q,isbn){
  if(isbn)return mcEditionIndex.has(isbn)?[mcEditionIndex.get(isbn)]:[];
- if(!q||q.issue&&q.issue!=='0'&&!mcUnnumbered(q.issue))return [];
+ if(!q)return [];
  return [...mcEditionIndex.values()].filter(d=>mcSECanonPub(q.publisher)===d.publisher&&
-   mcTitleKey(q.title)===mcTitleKey(d.title));
+   mcTitleKey(q.title)===mcTitleKey(d.series)&&
+   (mcUnnumbered(d.issueNr)?(!q.issue||q.issue==='0'||mcUnnumbered(q.issue)):
+     mcSEIssueExact(q.issue,d.issueNr)&&(!q.year||q.year===d.startYear)));
 }
 function mcTitleKey(s){
  return String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -232,25 +241,37 @@ function mcEditionQuery(x){
 }
 // Title searches yield separate suggestions only. Never transfer work-level
 // ISBNs or covers between editions, even when publisher and year agree.
+// Generate search terms only. Keep the original display title and issue intact.
+function mcPlainSeries(value){
+ return String(value).normalize('NFC').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+function mcBookTitleMatches(value,title,issue){
+ const key=mcTitleKey(value),base=mcTitleKey(title);
+ if(!issue)return key===base;
+ if(!key.startsWith(base+' '))return false;
+ const suffix=key.slice(base.length+1);
+ const part=suffix.match(/^(?:(?:n|no|num|numero|issue) )?(\d+[a-z]?)(?: de \d+)?$/);
+ return part?mcSEIssueExact(part[1],issue):suffix===mcTitleKey(issue);
+}
 async function mcTitleBooks(q,errors){
  const {title,publisher,issue,year}=q;
  const numbered=issue&&issue!=='0'&&!mcUnnumbered(issue);
  const name=numbered?title+' '+issue:title;
  const pub=mcSECanonPub(publisher);
- const urls={
-  'Google Books':'https://www.googleapis.com/books/v1/volumes?'+new URLSearchParams({q:'intitle:"'+name+'" inpublisher:"'+pub+'"',maxResults:10}),
-  'Open Library':'https://openlibrary.org/search.json?'+new URLSearchParams({title:name,publisher:pub,fields:'editions,editions.*',limit:5})
- };
- const groups=await Promise.all(Object.entries(urls).map(async([source,url])=>{
+ const terms=[...new Set([name,mcPlainSeries(title)])].filter(Boolean);
+ const groups=await Promise.all(['Google Books','Open Library'].map(async source=>{
+   const ol=source==='Open Library',out=[];
    try{
-     const j=await mcScanJSON(url),ol=source==='Open Library',out=[];
+    for(const term of terms){
+     const url=ol?'https://openlibrary.org/search.json?'+new URLSearchParams({title:term,publisher:pub,fields:'editions,editions.*',limit:10}):
+       'https://www.googleapis.com/books/v1/volumes?'+new URLSearchParams({q:'intitle:"'+term.replace(/"/g,' ')+'" inpublisher:"'+pub+'"',maxResults:10});
+     const j=await mcScanJSON(url);
      const rows=ol?(j.docs||[]).flatMap(w=>w.editions?.docs||[]):(j.items||[]).map(i=>i.volumeInfo);
      for(const b of rows){
        if(!b?.title)continue;
        const t=b.subtitle?b.title+' '+b.subtitle:b.title;
-       const expected=mcTitleKey(name);
-       if(mcTitleKey(t)!==expected&&mcTitleKey(b.title)!==expected)continue;
-       const p=[b.publisher].flat().find(v=>v&&mcTitleKey(mcSECanonPub(v))===mcTitleKey(pub));
+       if(![t,b.title].some(v=>mcBookTitleMatches(v,title,numbered?issue:'')))continue;
+     const p=[b.publisher].flat().find(v=>v&&mcTitleKey(mcSECanonPub(v))===mcTitleKey(pub));
        const y=String(b.publish_date||b.publishedDate||'').match(/\b\d{4}\b/)?.[0];
        if(!p||!y||year&&y!==year)continue;
        const codes=ol?[b.isbn,b.isbn_13,b.isbn_10].flat().filter(Boolean):(b.industryIdentifiers||[]).map(v=>v.identifier);
@@ -261,7 +282,9 @@ async function mcTitleBooks(q,errors){
          publisher:p,publicationDate:y,isbn:ids[0],issueNr:numbered?issue:mcUnnumbered(issue)?'[nn]':'',
          pages:b.number_of_pages||b.pageCount,unspecified:mcNames(b.authors||b.author_name),coverUrl:cover}));
      }
-     return out;
+     if(out.length)break;
+    }
+    return out;
    }catch{errors.push(source);return []}
  }));
  return groups.flat();
@@ -354,12 +377,16 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
    await Promise.all(out.map(async c=>{
      const d=c.data,code=mcBookCode(d);
      if(d.coverKey||d.coverUrl||!/^97884[0-9]{8}$/.test(code))return;
-     if(!probes.has(code)&&probes.size<3)probes.set(code,mcLoadCover(mcSpanishImage(code)));
-     const cover=await probes.get(code);
+     if(!probes.has(code)&&probes.size<3)probes.set(code,(async()=>{
+       const primary=await mcLoadCover(mcSpanishImage(code));
+       if(primary)return [primary,'Casa del Libro'];
+       return [await mcLoadCover('https://ifaralibros.es/wp-content/uploads/'+code+'.jpg'),'Ifara Libros'];
+     })());
+     const [cover,provider]=await probes.get(code)||[];
      if(cover){
        d.coverUrl=cover;
        d.coverUrls=mcSEMergeCovers(cover,d.coverUrls||[]);
-       c.source+=' · Casa del Libro';
+       c.source+=' · '+provider;
      }
    }));
  }
@@ -371,14 +398,16 @@ async function mcGcdByNumber(x,errors){
  const series=String(x.catalogHeader||x.series||'').trim(),n=String(x.issueNr??x.issue??'').trim();
  if(!series||!n||x.isbn||!x.publisher)return [];
  try{
-   const j=await mcGcdRequest({series,issue:n});
+   const term=/^[\p{L}\p{N}][\p{L}\p{N} .,:¡!¿?&'()–-]{0,119}$/u.test(series)?series:mcPlainSeries(series);
+   if(!term||term.length>120||!/^\d{1,6}[a-z]?$/i.test(n))return [];
+   const j=await mcGcdRequest({series:term,issue:n});
    const out=[];
    for(const d of (Array.isArray(j)?j:j.results||[]).slice(0,20)){
      const name=d.series_name?.replace(/\s*\(\d{4} series\)$/i,'')||d.series?.name,pub=d.indicia_publisher?.name||d.publisher?.name||d.indicia_publisher;
-     if(!name||mcSENorm(name)!==mcSENorm(series)||typeof pub!=='string'||!pub||!mcSEPubCompatible(pub,x.publisher)||!mcSEIssueExact(n,d.number))continue;
+     if(!name||mcTitleKey(name)!==mcTitleKey(series)||typeof pub!=='string'||!pub||!mcSEPubCompatible(pub,x.publisher)||!mcSEIssueExact(n,d.number))continue;
      if(x.startYear&&String(d.series?.year_began||d.year_began||d.series_name?.match(/\((\d{4}) series\)/)?.[1]||'')!==String(x.startYear))continue;
      if(x.volume&&mcSENorm(x.volume)!==mcSENorm(d.volume))continue;
-     const id=d.id||String(d.api_url||'').match(/\/issue\/(\d+)\/?$/)?.[1];
+     const id=d.id||String(d.api_url||'').match(/\/issue\/(\d+)\/?(?:\?.*)?$/)?.[1];
      if(!/^\d+$/.test(id))continue;
      out.push(mcSECandidate('GCD · confirmar edición',{series:name,publisher:pub,issueNr:d.number,title:d.title,
        publicationDate:d.publication_date,pages:d.page_count,isbn:d.isbn,gcdId:id,coverUrl:d.cover}));

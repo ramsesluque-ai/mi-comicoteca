@@ -62,5 +62,37 @@ c.mcGcdRequest=async id=>({...id,story_set:[],cover:url});
  c.mcScanJSON=async u=>u.includes('googleapis')?{items:[book,{...book,publisher:'Planeta'},{...book,publishedDate:'2020'},{...book,title:'Prueba 12'}].map(volumeInfo=>({volumeInfo}))}:{docs:[{isbn:['9780140328721']}]};
  const result=await c.mcTitleBooks({title:'Prueba',issue:'2',publisher:'ECC',year:'2019'},[]);
  assert.equal(result.length,1);assert.equal(result[0].data.unspecified,'Autor');assert.equal(result[0].data.writer,undefined);
+ const bat={catalogHeader:'Batman / Superman: El Archivo de Mundos',publisher:'ECC',issueNr:'1',startYear:'2021'};
+ const master={...bat,id:'gcd_2281579',pages:'28'};
+ c.mcSEStaticMaster=async q=>[c.mcSEFromRow(q,master,{})];
+ c.mcFormComic=()=>bat;
+ c.mcGcdRequest=async()=>{throw Error('offline')};
+ c.mcScanJSON=async()=>{throw Error('429')};
+ await c.mcSearchFichaAll();
+ const first=vm.runInContext('MCSearch.ficha[0].data',c);
+ assert.equal(first.isbn,'9788418862991');assert.equal(first.writer,'Gene Luen Yang');
+ assert.equal(first.artist,'Ivan Reis');assert.match(first.coverUrl,/9788418862991/);
+ assert.equal(vm.runInContext('MCSearch.selectedFicha',c),-1);
+ assert.equal((await c.mcEnrichEditions({...bat,issueNr:'2'},[],[])).length,0);
+ assert.equal((await c.mcEnrichEditions({...bat,startYear:'2024'},[],[])).length,0);
+ const queries=[];
+ c.mcGcdRequest=async o=>{
+   queries.push(o);
+   return {results:[{series_name:'Batman/Superman: El archivo de mundos (2021 series)',number:'1',
+     api_url:'https://www.comics.org/api/issue/2281579/?format=json',indicia_publisher:'ECC Ediciones'}]};
+ };
+ for(const symbol of ['/','—','&','+','|','·']){
+   const got=await c.mcGcdByNumber({...bat,catalogHeader:bat.catalogHeader.replace('/',symbol)},[]);
+   assert.equal(got[0].data.gcdId,'2281579');
+ }
+ assert.equal(queries[0].series,'Batman Superman El Archivo de Mundos');
+ assert.equal(bat.catalogHeader,'Batman / Superman: El Archivo de Mundos');
+ const query=c.mcEditionQuery(bat);
+ c.mcScanJSON=async u=>{
+   if(u.includes('openlibrary')||u.includes('%2F'))return {};
+   return {items:['núm. 01 de 7','Nº 10','2'].map(n=>({volumeInfo:{...book,title:'Batman/Superman: El archivo de mundos '+n,publishedDate:'2021',industryIdentifiers:[{identifier:'9788418862991'}]}}))};
+ };
+ const normalized=await c.mcTitleBooks(query,[]);
+ assert.equal(normalized.length,1);assert.equal(normalized[0].data.issueNr,'1');
  console.log('OK: ficha, menú, escáner, selección, lotes y filtros de edición');
 })();
