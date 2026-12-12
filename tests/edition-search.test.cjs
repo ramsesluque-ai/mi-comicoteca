@@ -37,11 +37,27 @@ c.mcGcdRequest=async id=>({...id,story_set:[],cover:url});
  assert.equal((await c.mcLookupEdition(x,{menu:true})).enriched.length,2);
  await c.mcSEApplyFields(list[0].data);assert.equal(fields.writer,'Manual');assert.equal(fields.artist,'Brent Anderson');
  await c.lookupScanISBN();assert.match(scan.innerHTML,/Kurt Busiek/);
+ const puertas={...x,catalogHeader:'Astro City: Puertas Abiertas',publisher:'ecc'};
+ c.mcFormComic=()=>puertas;
+ await c.mcSearchFichaAll();
+ assert.match(box.html,/9788416070220/);
+ assert.match(box.html,/9788416194216/);
+ assert.doesNotMatch(box.html,/9788416374595/);
+ assert.equal(vm.runInContext('MCSearch.selectedFicha',c),-1);
+ for(const isbn of ['9788416070220','9788416194216','9788416194582','9788416374106']){
+   const found=await c.mcEnrichEditions({isbn},[],[]);
+   assert.equal(found.length,1);assert.equal(found[0].data.writer,'Kurt Busiek');
+   assert.ok(found[0].data.coverUrl.endsWith(isbn+'.webp'));
+ }
+ assert.equal((await c.mcEnrichEditions({...puertas,issueNr:'1'},[],[])).length,0);
+ assert.equal((await c.mcEnrichEditions({...puertas,publisher:'Planeta'},[],[])).length,0);
  const n=urls.length;
  c.Image=class {set src(u){this.naturalWidth=400;this.onload()}};
  const batch=await c.mcEnrichEditions(x,[list[1]],[],{batch:true});
  assert.equal(batch.length,1);assert.equal(batch[0].data.coverUrl,url);assert.equal(urls.length,n);
  assert.equal(await c.mcGcdCover('https://unrelated.invalid/a.jpg'),'');
+ const generic=await c.mcEnrichEditions({isbn:'9788415748571'},[{source:'Test',data:{isbn:'9788415748571',publisher:'Test'}}],[]);
+ assert.match(generic[0].data.coverUrl,/9788415748571.webp/);
  const book={title:'Prueba 2',publisher:'ECC Ediciones',publishedDate:'2019',authors:['Autor'],industryIdentifiers:[{identifier:'9780306406157'}]};
  c.mcScanJSON=async u=>u.includes('googleapis')?{items:[book,{...book,publisher:'Planeta'},{...book,publishedDate:'2020'},{...book,title:'Prueba 12'}].map(volumeInfo=>({volumeInfo}))}:{docs:[{isbn:['9780140328721']}]};
  const result=await c.mcTitleBooks({title:'Prueba',issue:'2',publisher:'ECC',year:'2019'},[]);

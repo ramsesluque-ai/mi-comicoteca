@@ -196,15 +196,31 @@ async function mcBookSources(isbn,errors){
  }));
  return books.sort((a,b)=>a.source==='Open Library'?-1:1);
 }
-// ECC, novedades abril 2015, p. 41. GCD 2240229 reports a conflicting year.
-// Keep the publisher's record separate until the user checks the ISBN.
-const mcEccConfesion={
- title:'Astro City: Confesión',series:'Astro City: Confesión',publisher:'ECC',isbn:'9788416374595',
- publicationDate:'2015',startYear:'2015',issueNr:'[nn]',pages:'208',format:'Cartoné',color:'Color',
- writer:'Kurt Busiek',artist:'Brent Anderson',translator:'Francisco San Rafael',
- sourceUrl:'https://www.ecccomics.com/ComunicadosNovedades/201504Novedades.pdf#page=41',
- coverUrl:'https://imagessl1.casadellibro.com/a/l/s7/95/9788416374595.webp'
-};
+function mcSpanishImage(isbn){
+ return 'https://imagessl1.casadellibro.com/a/l/s7/'+isbn.slice(-2)+'/'+isbn+'.webp';
+}
+// Keep verified editions distinct, including reprints with identical cover art.
+const mcEditionIndex=new Map([
+ {title:'Astro City: Puertas abiertas',isbn:'9788416070220',publicationDate:'2014-02-28',pages:'160',
+  translator:'Francisco San Rafael Simó',format:'Cartoné',
+  sourceUrl:'https://latam.casadellibro.com/libro-astro-city-puertas-abiertas/9788416070220/2254411'},
+ {title:'Astro City: Puertas abiertas',isbn:'9788416194216',publicationDate:'2014',edition:'2ª edición',pages:'160',format:'Cartoné',
+  sourceUrl:'https://www.generacionx.es/astro-city-puertas-abiertas-2a-edicion-id-010007533'},
+ {title:'Astro City: Victoria',isbn:'9788416194582',publicationDate:'2014-09',
+  sourceUrl:'https://librotea.eldiario.es/libros/astro-city-victoria'},
+ {title:'Astro City: Vidas privadas',isbn:'9788416374106',publicationDate:'2015-02-25',pages:'160',
+  translator:'Francisco San Rafael Simó',artist:'Brent Anderson; Alex Ross',
+  sourceUrl:'https://www.casadellibro.com/libro-astro-city-vidas-privadas/9788416374106/2495955'},
+ {title:'Astro City: Confesión',isbn:'9788416374595',publicationDate:'2015',pages:'208',format:'Cartoné',color:'Color',
+  translator:'Francisco San Rafael',sourceUrl:'https://www.ecccomics.com/ComunicadosNovedades/201504Novedades.pdf#page=41'}
+].map(d=>[d.isbn,{publisher:'ECC',writer:'Kurt Busiek',artist:'Brent Anderson',issueNr:'[nn]',
+ series:d.title,startYear:d.publicationDate.slice(0,4),coverUrl:mcSpanishImage(d.isbn),...d}]));
+function mcEditionOptions(q,isbn){
+ if(isbn)return mcEditionIndex.has(isbn)?[mcEditionIndex.get(isbn)]:[];
+ if(!q||q.issue&&q.issue!=='0'&&!mcUnnumbered(q.issue))return [];
+ return [...mcEditionIndex.values()].filter(d=>mcSECanonPub(q.publisher)===d.publisher&&
+   mcTitleKey(q.title)===mcTitleKey(d.title));
+}
 function mcTitleKey(s){
  return String(s||'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 }
@@ -237,7 +253,7 @@ async function mcTitleBooks(q,errors){
        const p=[b.publisher].flat().find(v=>v&&mcTitleKey(mcSECanonPub(v))===mcTitleKey(pub));
        const y=String(b.publish_date||b.publishedDate||'').match(/\b\d{4}\b/)?.[0];
        if(!p||!y||year&&y!==year)continue;
-       const codes=ol?(b.isbn||[]):(b.industryIdentifiers||[]).map(v=>v.identifier);
+       const codes=ol?[b.isbn,b.isbn_13,b.isbn_10].flat().filter(Boolean):(b.industryIdentifiers||[]).map(v=>v.identifier);
        const ids=[...new Set(codes.map(isbn=>mcBookCode({isbn})).filter(Boolean))];
        if(ids.length!==1)continue;
        const cover=ol&&Number(b.cover_i)>0?'https://covers.openlibrary.org/b/id/'+Number(b.cover_i)+'-L.jpg?default=false':b.imageLinks?.thumbnail;
@@ -251,7 +267,11 @@ async function mcTitleBooks(q,errors){
  return groups.flat();
 }
 async function mcGcdCover(url){
- if(!/^https:\/\/files\d*\.comics\.org\/img\/gcd\/covers_by_id\/\d+\/w\d+\/\d+\.jpe?g$/i.test(url)||typeof Image==='undefined')return '';
+ if(!/^https:\/\/files\d*\.comics\.org\/img\/gcd\/covers_by_id\/\d+\/w\d+\/\d+\.jpe?g$/i.test(url))return '';
+ return mcLoadCover(url);
+}
+async function mcLoadCover(url){
+ if(typeof Image==='undefined')return '';
  return new Promise(resolve=>{
    const img=new Image(),timer=setTimeout(()=>resolve(''),3500);
    img.referrerPolicy='no-referrer';
@@ -275,7 +295,7 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
  list=list.map(c=>mcReviewedEdition(c));
  const pending=list.filter(c=>!c.reviewed);
  const ids=[...new Set(pending.map(c=>mcGcdId(c.data)).filter(Boolean))].slice(0,4);
- const codes=isbn?(isbn===mcEccConfesion.isbn||list.some(c=>c.reviewed&&mcBookCode(c.data)===isbn)?[]:[isbn]):[...new Set(pending.map(c=>mcBookCode(c.data)).filter(Boolean))].slice(0,2);
+ const codes=isbn?(mcEditionIndex.has(isbn)||list.some(c=>c.reviewed&&mcBookCode(c.data)===isbn)?[]:[isbn]):[...new Set(pending.map(c=>mcBookCode(c.data)).filter(Boolean))].slice(0,2);
  const issues={},books={},q=mcEditionQuery(x);
  const discover=!batch&&!isbn&&!String(x.isbn||x.barcode||'').trim()&&q&&
    (!list.length||pending.some(c=>!mcBookCode(c.data)&&(!c.data.coverUrl||!c.data.writer||!c.data.artist)));
@@ -298,13 +318,22 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
    if(d.coverUrl)d.coverUrls=mcSEMergeCovers(d.coverUrl,d.coverUrls||[]);
    return {...c,data:d,source:sources.join(' · ')};
  }));
- const ecc=mcEccConfesion;
- const related=discover&&mcSECanonPub(q.publisher)==='ECC'&&mcTitleKey(q.title)===mcTitleKey(ecc.title)&&
-   (!q.issue||q.issue==='0'||mcUnnumbered(q.issue));
- if((isbn===ecc.isbn||related)&&!out.some(c=>mcBookCode(c.data)===ecc.isbn)){
-   out.push(mcSECandidate('ECC · novedades 2015 · verificar edición',{...ecc}));
+ for(const d of mcEditionOptions(discover?q:null,isbn)){
+   if(!out.some(c=>mcBookCode(c.data)===d.isbn)){
+     out.push(mcSECandidate(d.publisher+' · '+d.startYear+' · verificar edición',{...d}));
+   }
  }
- for(const c of await suggestions){
+ const suggested=await suggestions;
+ // Search edition-level metadata when the title service returns only a stub.
+ const missing=[...new Set(suggested.filter(c=>!c.data.unspecified&&!mcEditionIndex.has(c.data.isbn))
+   .map(c=>c.data.isbn).filter(code=>!books[code]))].slice(0,2);
+ await Promise.all(missing.map(async code=>books[code]=await mcBookSources(code,errors)));
+ for(const c of suggested){
+   for(const b of books[c.data.isbn]||[]){
+     if(!b.publisher||!mcSEPubCompatible(c.data.publisher,b.publisher))continue;
+     for(const k of ['coverUrl','pages',...Object.keys(mcRoles)])if(!c.data[k]&&b[k])c.data[k]=b[k];
+     c.data.coverUrls=mcSEMergeCovers(c.data.coverUrl,c.data.coverUrls||[]);
+   }
    const existing=out.find(a=>mcBookCode(a.data)===c.data.isbn);
    if(!existing)out.push(c);
    else if(existing.source.includes('verificar edición')){
@@ -314,6 +343,25 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
  }
  for(const b of books[isbn]||[]){
    if(!out.some(c=>mcBookCode(c.data)===isbn&&c.source.includes(b.source)))out.push(mcSECandidate(b.source+' · verificar edición',b));
+ }
+ // Probe missing covers only by a validated Spanish ISBN, never by title.
+ if(!batch){
+   if(q&&!out.length&&/^97884[0-9]{8}$/.test(isbn)){
+     const coverUrl=await mcLoadCover(mcSpanishImage(isbn));
+     if(coverUrl)out.push(mcSECandidate('Casa del Libro · solo portada · verificar edición',{isbn,coverUrl}));
+   }
+   const probes=new Map();
+   await Promise.all(out.map(async c=>{
+     const d=c.data,code=mcBookCode(d);
+     if(d.coverKey||d.coverUrl||!/^97884[0-9]{8}$/.test(code))return;
+     if(!probes.has(code)&&probes.size<3)probes.set(code,mcLoadCover(mcSpanishImage(code)));
+     const cover=await probes.get(code);
+     if(cover){
+       d.coverUrl=cover;
+       d.coverUrls=mcSEMergeCovers(cover,d.coverUrls||[]);
+       c.source+=' · Casa del Libro';
+     }
+   }));
  }
  return out;
 }
@@ -396,10 +444,12 @@ const mcVerifiedBooks=new Map([
 ].map(([isbn,d])=>[isbn,{...d,publisher:'ECC',title:'All-Star Superman',pages:'328',writer:'Grant Morrison',artist:'Frank Quitely',colorist:'Jamie Grant',inker:'Jamie Grant'}]));
 function mcReviewedEdition(c){
  const data={...c.data},extra=mcVerifiedBooks.get(mcBookCode(data));
- if(mcBookCode(data)===mcEccConfesion.isbn&&mcSEPubCompatible(data.publisher,'ECC')){
-   for(const [k,v] of Object.entries(mcEccConfesion))if(!data[k])data[k]=v;
+ const record=mcEditionIndex.get(mcBookCode(data));
+ if(record&&mcSEPubCompatible(data.publisher,record.publisher)){
+   Object.assign(data,mcCredits(data));
+   for(const [k,v] of Object.entries(record))if(!data[k])data[k]=v;
    data.coverUrls=mcSEMergeCovers(data.coverUrl,data.coverUrls||[]);
-   return {...c,data,reviewed:true,source:c.source+' · ECC'};
+   return {...c,data,reviewed:true,source:c.source+' · '+record.publisher};
  }
  if(!extra||!mcSEPubCompatible(data.publisher,extra.publisher)||data.startYear&&String(data.startYear)!=='2013')return c;
  if(data.series&&mcSESeriesScore(data.series,extra.title)<0.9)return c;
