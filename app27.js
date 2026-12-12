@@ -11,8 +11,8 @@
   const b64text=s=>{const u=new TextEncoder().encode(s);let out='';for(let i=0;i<u.length;i+=0x8000)out+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(out)};
   const hasCover=c=>!!String(c?.data?.coverUrl||(Array.isArray(c?.data?.coverUrls)?c.data.coverUrls[0]:'')||'').trim();
 
-  async function dataOnly(x){
-    const [local,master]=await Promise.all([mcSELocalOverlay(x).catch(()=>[]),mcSEStaticMaster(x).catch(()=>[])]),all=[...local,...master],seen=new Set(),out=[];
+  async function dataOnly(x,context={}){
+    const [local,master]=await Promise.all([mcSELocalOverlay(x,context).catch(()=>[]),mcSEStaticMaster(x,context).catch(()=>[])]),all=[...local,...master],seen=new Set(),out=[];
     for(const c of all.sort((a,b)=>Number(b.score||0)-Number(a.score||0))){
       if(!mcSEValid(x,c,false))continue;
       const k=mcSECandidateKey(c);if(seen.has(k))continue;seen.add(k);out.push(c);
@@ -133,6 +133,44 @@
     return (base||[]).length?base:rows;
   };
 
+  window.mcLookupEdition=async function(x,{overlay=null,active=()=>true,menu=false,batch=false,context={}}={}){
+      const zero=issue(x.issueNr??x.issue)==='0';
+      let base=await BASE_SEARCH(x,zero||menu,context),list=(base||[]).filter(hasCover),rows=[];
+      if(zero&&!base.length&&!overlay?.data){
+        base=await mcUnnumberedCandidates(x,context);
+        list=base;
+      }
+      if(!active())return;
+      // Preserve competing editions even if only one of them has a cover.
+      if(menu&&base.length>1)list=base;
+      if(overlay?.data){
+        const same=base.find(c=>c.data.gcdId&&c.data.gcdId===overlay.data.gcdId);
+        if(same)Object.assign(overlay.data,mcCredits(overlay.data,same.data));
+        list=[overlay,...list.filter(c=>c!==same)];
+      }
+      if(!list.length)rows=base.length?base:await dataOnly(x,context);
+      if(!rows.length&&base?.length)rows=base;
+      if(!menu&&rows.length)MCSearch.lastDataOnly=rows.length;
+      if(!list.length)list=await overlayTebeosfera(x,rows,!batch);
+      if(!list.length)list=await cachedBridge(x,rows);
+      if(!active())return;
+      if(!batch&&!list.length&&localStorage.getItem(TOKEN_KEY)){
+        if(!menu)mcShowSearch('Buscar datos y portada',`<div class="muted">Buscando directamente en Tebeosfera una portada verificada…</div>`);
+        list=await triggerBridge(x,rows);
+      }
+      if(!active())return;
+      const errors=[];
+      if(!menu)mcShowSearch('Buscar datos y portada','<p role="status">Comprobando créditos y portada por edición…</p>');
+      // Sin coincidencia por edición: mostrar solo datos verificables, sin portada ajena.
+      if(!list.length)list=rows.length?rows:base;
+      if(!mcBookCode(x)&&!list.some(c=>mcGcdId(c.data)||mcBookCode(c.data))){
+        list=[...list,...await mcGcdByNumber(x,errors)];
+      }
+      const enriched=await mcEnrichEditions(x,list||[],errors);
+      if(!active())return;
+      return {zero,enriched,errors};
+  };
+
   let request=0;
   window.mcSearchFichaAll=async function(overlay=null){
     const ticket=++request,box=document.getElementById('mcFichaSearchBox');
@@ -142,38 +180,9 @@
     MCSearch.ficha=[];MCSearch.selectedFicha=0;MCSearch.lastDataOnly=0;
     mcShowSearch('Buscar datos y portada',`<div class="muted">Buscando información y portada del cómic…</div>`);
     try{
-      const zero=issue(x.issueNr??x.issue)==='0';
-      let base=await BASE_SEARCH(x,zero),list=(base||[]).filter(hasCover),rows=[];
-      if(zero&&!base.length&&!overlay?.data){
-        base=await mcUnnumberedCandidates(x);
-        list=base;
-      }
-      if(!active())return;
-      if(overlay?.data){
-        const same=base.find(c=>c.data.gcdId&&c.data.gcdId===overlay.data.gcdId);
-        if(same)Object.assign(overlay.data,mcCredits(overlay.data,same.data));
-        list=[overlay,...list.filter(c=>c!==same)];
-      }
-      if(!list.length)rows=await dataOnly(x);
-      if(!rows.length&&base?.length)rows=base;
-      if(rows.length)MCSearch.lastDataOnly=rows.length;
-      if(!list.length)list=await overlayTebeosfera(x,rows,true);
-      if(!list.length)list=await cachedBridge(x,rows);
-      if(!active())return;
-      if(!list.length&&localStorage.getItem(TOKEN_KEY)){
-        mcShowSearch('Buscar datos y portada',`<div class="muted">Buscando directamente en Tebeosfera una portada verificada…</div>`);
-        list=await triggerBridge(x,rows);
-      }
-      if(!active())return;
-      const errors=[];
-      mcShowSearch('Buscar datos y portada','<p role="status">Comprobando créditos y portada por edición…</p>');
-      // Sin coincidencia por edición: mostrar solo datos verificables, sin portada ajena.
-      if(!list.length)list=rows.length?rows:base;
-      if(!mcBookCode(x)&&!list.some(c=>mcGcdId(c.data)||mcBookCode(c.data))){
-        list=[...list,...await mcGcdByNumber(x,errors)];
-      }
-      const enriched=await mcEnrichEditions(x,list||[],errors);
-      if(!active())return;
+      const result=await mcLookupEdition(x,{overlay,active});
+      if(!result||!active())return;
+      const {zero,enriched,errors}=result;
       MCSearch.ficha=enriched;
       if(enriched.length>1)MCSearch.selectedFicha=-1;
       const warning=(zero&&enriched.some(c=>mcUnnumbered(c.data.issueNr))?'<div class="notice">El Maestro registra esta obra como tomo único. Comprueba el ISBN antes de aceptar. Se conservará tu número 0.</div>':'')+(errors.length?'<div class="notice">Consulta incompleta. Fuentes no disponibles: '+esc([...new Set(errors)].join(', '))+'</div>':'');

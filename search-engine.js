@@ -44,7 +44,7 @@ function mcSEFromRow(x,r,overrides){const code=mcSECode(r.isbn||r.barcode||''),o
 function mcSEValid(x,c,needCover=true){const d=c?.data||{},wanted=mcSEIssue(x.issueNr??x.issue??''),code=mcSECode(x.isbn||'');if(wanted&&!/^(único|unico)$/i.test(wanted)&&d.issueNr&&!mcSEIssueExact(wanted,d.issueNr))return false;if(code&&d.isbn&&mcSECode(d.isbn)!==code&&!mcSameBook(x,d))return false;const q=x.catalogHeader||x.series||'',s=d.series||q;if(q&&s&&mcSESeriesScore(q,s)<0.55&&!(code&&mcSECode(d.isbn)===code))return false;if(x.publisher&&d.publisher&&!mcSEPubCompatible(x.publisher,d.publisher))return false;if(needCover&&!d.coverUrl)return false;return!!(d.title||d.series||d.isbn||d.publisher)}
 function mcSESort(x,a,b){return Number(b.score||0)-Number(a.score||0)}
 
-async function mcSEStaticMaster(x){
+async function mcSEStaticMaster(x,context={}){
   const idx=await mcSEMasterIndex(),over=await mcSEOverrides(),code=mcSECode(x.isbn||''),paths=[];
   if(code){const refs=(await mcSEIsbnIndex())[code]||[];for(const ref of refs)if(ref?.[0])paths.push(ref[0])}
   if(!paths.length&&x.publisher){for(const p of mcSEPublisherMeta(idx,x.publisher))paths.push(...(p.chunks||[]))}
@@ -53,7 +53,7 @@ async function mcSEStaticMaster(x){
   // against the exact issue key, never against a series-level cover.
   let shared={};
   if(typeof window.mcSharedCovers==='function'){
-    try{shared=await window.mcSharedCovers(true)||{}}catch(err){console.warn('[Ficha] No se pudo consultar las portadas compartidas',err)}
+    try{shared=await (context.shared ||= window.mcSharedCovers(true))||{}}catch(err){console.warn('[Ficha] No se pudo consultar las portadas compartidas',err)}
   }
   // Use the same issue-level enrichment as the visible Maestro issue viewer.
   // The previous search ignored verified records and shared covers keyed after enrichment.
@@ -85,10 +85,10 @@ async function mcSEStaticMaster(x){
   if(code&&over[code]&&!out.some(c=>mcSECode(c.data?.isbn)===code)){const o=over[code];out.push(mcSECandidate('Maestro España · '+(o.source||'Enriquecido'),{...o,series:o.series||x.catalogHeader||x.series||'',issueNr:o.issueNr||x.issueNr||x.issue||'',coverUrls:[o.coverUrl].filter(Boolean)},15000,[o.coverUrl]))}
   return out;
 }
-async function mcSELocalOverlay(x){const rows=await allStore('master').catch(()=>[]),out=[];for(const r of rows){if(!mcSERowMatch(x,r))continue;const covers=mcSEMergeCovers(r.coverUrl);let score=4500;if(String(r.source||'').toLowerCase().includes('tebeosfera'))score+=6000;if(covers.length)score+=1500;out.push(mcSECandidate(r.source||'Maestro local',{title:r.title||'',publisher:r.publisher||'',publicationDate:r.publicationDate||'',pages:r.pages||'',isbn:r.isbn||'',series:r.catalogHeader||r.series||'',issueNr:r.issueNr??r.issue??'',volume:r.volume||'',stage:r.stage||'',startYear:r.startYear||'',format:r.format||'',...mcCredits(r),gcdId:mcGcdId(r)},score,covers))}return out}
-async function mcSESearch(x,includeWithoutCover=false){
+async function mcSELocalOverlay(x,context={}){const rows=await (context.local ||= allStore('master').catch(()=>[])),out=[];for(const r of rows){if(!mcSERowMatch(x,r))continue;const covers=mcSEMergeCovers(r.coverUrl);let score=4500;if(String(r.source||'').toLowerCase().includes('tebeosfera'))score+=6000;if(covers.length)score+=1500;out.push(mcSECandidate(r.source||'Maestro local',{title:r.title||'',publisher:r.publisher||'',publicationDate:r.publicationDate||'',pages:r.pages||'',isbn:r.isbn||'',series:r.catalogHeader||r.series||'',issueNr:r.issueNr??r.issue??'',volume:r.volume||'',stage:r.stage||'',startYear:r.startYear||'',format:r.format||'',...mcCredits(r),gcdId:mcGcdId(r)},score,covers))}return out}
+async function mcSESearch(x,includeWithoutCover=false,context={}){
   const wanted=mcSEIssue(x.issueNr??x.issue??''),code=mcSECode(x.isbn||'');if(!wanted&&!code&&!String(x.title||x.catalogHeader||x.series||'').trim())return[];
-  const [local,master]=await Promise.all([mcSELocalOverlay(x).catch(()=>[]),mcSEStaticMaster(x).catch(()=>[])]),all=[...local,...master],seen=new Set(),complete=[],dataOnly=[];
+  const [local,master]=await Promise.all([mcSELocalOverlay(x,context).catch(()=>[]),mcSEStaticMaster(x,context).catch(()=>[])]),all=[...local,...master],seen=new Set(),complete=[],dataOnly=[];
   for(const c of all.sort((a,b)=>mcSESort(x,a,b))){const k=mcSECandidateKey(c);if(seen.has(k)){
     const prior=dataOnly.find(v=>mcSECandidateKey(v)===k);
     if(prior&&c.data.gcdId&&!prior.data.gcdId&&['volume','startYear','stage'].every(f=>(prior.data[f]||'')===(c.data[f]||''))){
@@ -275,12 +275,12 @@ function mcIssueLabel(v){return mcUnnumbered(v)?'Tomo único':v!=null&&v!==''?'N
 
 // An explicit zero takes precedence. Only a single-edition identifier or a
 // complete series, publisher and year may suggest an unnumbered volume.
-async function mcUnnumberedCandidates(x){
+async function mcUnnumberedCandidates(x,context={}){
  const isbn=mcBookCode(x),name=v=>mcSETokens(v).join(' '),series=name(x.catalogHeader||x.series||x.title);
  if(String(x.isbn||'').trim()&&!isbn)return [];
  if(!isbn&&(!series||!x.publisher||!x.startYear))return [];
  const q={...x,issueNr:'[nn]',issue:'[nn]',catalogHeader:x.catalogHeader||x.series||x.title,isbn:isbn||''};
- const rows=await Promise.all([mcSEStaticMaster(q).catch(()=>[]),mcSELocalOverlay(q).catch(()=>[])]);
+ const rows=await Promise.all([mcSEStaticMaster(q,context).catch(()=>[]),mcSELocalOverlay(q,context).catch(()=>[])]);
  const unique=new Map();
  for(const c of rows.flat()){
    const d=c.data;

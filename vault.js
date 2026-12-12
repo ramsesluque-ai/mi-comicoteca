@@ -59,7 +59,7 @@
    })().catch(e=>{inflight.delete(k);throw e});
    inflight.set(k,p);return p;
  }
- async function markLocal(comic,blob,sourceUrl){
+ async function markLocal(comic,blob,sourceUrl,beforeSave){
   // Assign immutable local keys even while pilot authorization is pending.
   // Local hashing does not grant cloud write permission.
   const privateAccount=typeof MC_ACCOUNT_ID==='string'&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(MC_ACCOUNT_ID);
@@ -70,13 +70,14 @@
    key=String(comic.id).replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,110)+'-'+sha;
   }
   await cachePut(key,blob);
+  if(beforeSave)comic=await beforeSave();
   const updated={...comic,coverKey:key,coverSourceUrl:sourceUrl,coverUrl:'',coverSyncPending:true,coverRejectedSourceUrl:'',coverRejectedAt:''};
   // A replacement cover must never inherit the preceding image's checksum or ACK.
   updated.coverSha256=sha;updated.coverSyncedAt='';
   await putStore('comics',updated);return updated
  }
  async function syncOne(comic){if(!comic?.id||!comic.coverKey)throw Error('Ficha sin portada local');let blob=await cacheGet(comic.coverKey);if(!blob&&/^https?:\/\//i.test(String(comic.coverSourceUrl||''))){blob=await fetchAndCompress(comic.coverSourceUrl);await cachePut(comic.coverKey,blob)}if(!blob)throw Error('La copia local de la portada no está disponible');await upload(comic.coverKey,blob);const updated={...comic,coverSyncPending:false,coverSyncedAt:new Date().toISOString()};await putStore('comics',updated);return updated}
- async function attach(comic,sourceUrl,opts={}){if(!comic?.id)throw Error('Ficha no válida');const blob=await fetchAndCompress(sourceUrl);let updated=await markLocal(comic,blob,sourceUrl);if(opts.sync===true&&pass()&&token()){try{updated=await syncOne(updated)}catch(e){console.warn('Portada guardada localmente; sincronización pendiente:',e)}}return updated}
+ async function attach(comic,sourceUrl,opts={}){if(!comic?.id)throw Error('Ficha no válida');const blob=await fetchAndCompress(sourceUrl);let updated=await markLocal(comic,blob,sourceUrl,opts.beforeSave);if(opts.sync===true&&pass()&&token()){try{updated=await syncOne(updated)}catch(e){console.warn('Portada guardada localmente; sincronización pendiente:',e)}}return updated}
  async function attachFile(comic,file,opts={}){if(!comic?.id)throw Error('Ficha no válida');const blob=await compress(file);let updated=await markLocal(comic,blob,'archivo local');if(opts.sync===true&&pass()&&token()){try{updated=await syncOne(updated)}catch(e){console.warn('Portada guardada localmente; sincronización pendiente:',e)}}return updated}
  async function syncPending(limit=30,onProgress){if(!pass()||!token())throw Error('Carga la clave y la credencial GitHub en Sincronizar');const rows=(await allStore('comics')).filter(x=>x.coverKey&&x.coverSyncPending===true),batch=rows.slice(0,Math.max(1,Math.min(Number(limit)||30,60)));let done=0,errors=0;const prev=!!window.__mcCoverBatchRunning;window.__mcCoverBatchRunning=true;try{for(const x of batch){try{await syncOne(x);done++}catch(e){console.warn('Sync cover',x.id,e);errors++;if(String(e?.message||e).includes('Límite de seguridad'))break}onProgress?.({done,errors,total:batch.length,remaining:Math.max(0,rows.length-done-errors)})}}finally{window.__mcCoverBatchRunning=prev;setTimeout(()=>window.CloudSync?.schedule?.(),250)}return{done,errors,total:batch.length,remaining:Math.max(0,rows.length-done-errors)}}
  async function pendingCount(){return(await allStore('comics')).filter(x=>x.coverKey&&x.coverSyncPending===true).length}

@@ -39,11 +39,11 @@
     return !!A&&!!B&&A===B;
   }
 
-  function exactCandidate(x,c){
+  function exactCandidate(x,c,allowData=false){
     const d=c?.data||{};
-    if(!url(d.coverUrl))return false;
+    if(!allowData&&!url(d.coverUrl))return false;
     const xi=code(x?.isbn||x?.barcode||''),di=code(d.isbn||'');
-    if(xi)return !!di&&xi===di;
+    if(xi)return !!di&&(xi===di||mcSameBook(x,d));
 
     const xIssue=issue(x?.issueNr??x?.issue??''),dIssue=issue(d.issueNr??'');
     if(!xIssue||!dIssue||xIssue!==dIssue)return false;

@@ -10,13 +10,13 @@
   const code=v=>String(v??'').replace(/[^0-9Xx]/g,'').toUpperCase();
   const issue=v=>String(v??'').trim();
   const val=(x,k)=>k==='catalogHeader'?String(x.catalogHeader||x.series||''):String(x[k]??'');
-  const encId=id=>encodeURIComponent(String(id??''));
+  const encId=id=>encodeURIComponent(String(id??'')).replace(/'/g,'%27');
   const decId=id=>decodeURIComponent(String(id??''));
   const hasExternal=x=>/^https:\/\//i.test(String(x?.coverUrl||''))||/^data:image\//i.test(String(x?.coverUrl||''));
 
   function escOpt(v){return typeof esc==='function'?esc(v):String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
   function byStatus(rows){if(!f.status)return rows;if(f.status==='__blank__')return rows.filter(x=>!x.status);return rows.filter(x=>x.status===f.status)}
-  function byCover(rows){return rows.filter(x=>!x.coverKey&&!hasExternal(x))}
+  function byCover(rows){return f.coverState==='all'?rows:rows.filter(x=>!covered(x))}
   function filterCore(rows,includeSearch=true){let a=byStatus(rows);for(const k of order)if(f[k])a=a.filter(x=>val(x,k)===String(f[k]));if(includeSearch&&f.q){const q=norm(f.q);a=a.filter(x=>norm([x.publisher,x.catalogHeader,x.series,x.volume,x.stage,x.startYear,x.title,x.issueNr,x.isbn].join(' ')).includes(q))}return byCover(a)}
   function rowsBefore(rows,field){let a=byCover(byStatus(rows));for(const k of order){if(k===field)break;if(f[k])a=a.filter(x=>val(x,k)===String(f[k]))}return a}
   function values(rows,field){return [...new Set(rows.map(x=>val(x,field)).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'es',{numeric:true,sensitivity:'base'}))}
@@ -24,15 +24,6 @@
   function locked(){if(!running)return false;toast('Detén primero el lote de portadas');return true}
   function clearSelected(){selected.clear();updateSelectedCount()}
 
-  function safeCandidate(x,c){
-    const d=c?.data||{};if(!d.coverUrl)return false;
-    const xc=code(x.isbn),dc=code(d.isbn);if(xc&&dc&&xc===dc)return true;
-    if(!issue(x.issueNr??x.issue)||!issue(d.issueNr)||!mcSEIssueExact(issue(x.issueNr??x.issue),issue(d.issueNr)))return false;
-    if(x.publisher&&d.publisher&&!mcSEPubCompatible(x.publisher,d.publisher))return false;
-    if((x.catalogHeader||x.series)&&d.series&&mcSESeriesScore(x.catalogHeader||x.series,d.series)<0.90)return false;
-    if(x.startYear&&d.startYear&&String(x.startYear)!==String(d.startYear))return false;
-    return Number(c.score||0)>=9000;
-  }
   // Match the exact, published Maestro issue rather than the legacy search score.
   // The three legacy Batman Novaro identities are already grouped as 1954 by
   // Colecciones. Allow an unknown year only for that known group, never for a
@@ -61,29 +52,154 @@
     return matches.size===1?[...matches.values()][0]:null;
   }
   window.mcNovaroApprovedBatchCandidate=novaroApprovedCandidate;
-  let sharedBatchIndex=null;
-  async function candidateFor(x){
-    if(novaroApprovedEligible(x)&&typeof window.mcSharedCovers==='function'){
-      if(!sharedBatchIndex)sharedBatchIndex=await window.mcSharedCovers(true);
-      // Do not fall back to a fuzzy result for an ambiguous historical issue.
-      return novaroApprovedCandidate(x,sharedBatchIndex);
-    }
-    if(hasExternal(x))return{source:'asociada',data:{coverUrl:x.coverUrl,coverUrls:[x.coverUrl]}};
-    const list=typeof mcSESearch==='function'?await mcSESearch(x):[];
-    return(list||[]).find(c=>safeCandidate(x,c))||null;
+  let batchContext={};
+  const review=new Set();
+  const covered=x=>!!(x.coverKey||x.coverUrl||x.cover_url||x.coverSourceUrl||x.coverSha256);
+  const account=()=>typeof DBN==='string'?DBN:'';
+  const empty=v=>!String(v??'').trim();
+  const identity=x=>JSON.stringify(['publisher','series','catalogHeader','issueNr','issue','volume','stage','startYear','isbn','barcode','publicationDate','edition','title'].map(k=>x[k]));
+  function queryFor(x){
+    const q={};
+    for(const k of ['publisher','catalogHeader','series','volume','stage','startYear','issueNr','issue','title','isbn','sourceId','masterReconciledId','publicationDate','format','edition'])q[k]=x[k]??'';
+    q.issueNr=x.issueNr??x.issue??'';
+    q.isbn=x.isbn||x.barcode||x.ean||x.upc||'';
+    return q;
   }
-  async function attach(x,c){if(c.source==='asociada')return CoverVault.attach(x,c.data.coverUrl);if(typeof mcSEAttachCover==='function')return mcSEAttachCover(x,c);return CoverVault.attach(x,c.data.coverUrl)}
+  async function lookup(x,batch,active){
+    const q=queryFor(x);
+    if(!q.isbn&&!q.catalogHeader&&!q.series&&!q.title)return {enriched:[],errors:[]};
+    const context=batch?batchContext:{};
+    const approved=novaroApprovedEligible(x)&&typeof window.mcSharedCovers==='function';
+    let exact=null;
+    if(approved){
+      const index=await (context.shared ||= window.mcSharedCovers(true));
+      exact=novaroApprovedCandidate(x,index);
+      if(batch&&!exact)return {enriched:[],errors:[]};
+    }
+    const result=await mcLookupEdition(q,{menu:true,batch,active,context});
+    if(!result)return null;
+    if(exact){
+      const matches=result.enriched.filter(c=>window.mcStrictCoverMatch({...q,startYear:'1954'},c,true)&&
+        (!c.data.publicationDate||!exact.data.publicationDate||c.data.publicationDate===exact.data.publicationDate));
+      if(matches.length===1)Object.assign(exact.data,mcCredits(matches[0].data));
+      if(batch)return {...result,enriched:[exact],approved:true};
+      result.enriched=[exact,...result.enriched.filter(c=>c.data.coverUrl!==exact.data.coverUrl)];
+    }
+    return result;
+  }
+  function automatic(x,result){
+    if(!result||result.enriched.length!==1)return null;
+    const c=result.enriched[0],d=c.data,q=queryFor(x);
+    if(result.approved)return c;
+    if(q.publisher&&d.publisher&&!mcSEPubCompatible(q.publisher,d.publisher))return null;
+    for(const k of ['startYear','volume','stage','edition'])if(!empty(q[k])&&!empty(d[k])&&normIdentity(q[k])!==normIdentity(d[k]))return null;
+    if(q.publicationDate&&d.publicationDate&&/^\d{4}-\d{2}/.test(q.publicationDate)&&/^\d{4}-\d{2}/.test(d.publicationDate)&&q.publicationDate.slice(0,7)!==d.publicationDate.slice(0,7))return null;
+    if(mcSEIssue(q.issueNr)==='0'&&mcUnnumbered(d.issueNr)){
+      if(!mcSameBook(q,d))return null;
+    }else if(!empty(q.issueNr)&&!empty(d.issueNr)&&!mcSEIssueExact(q.issueNr,d.issueNr)&&!(mcUnnumbered(q.issueNr)&&mcUnnumbered(d.issueNr)))return null;
+    if(!window.mcStrictCoverMatch(q,c,true))return null;
+    if(!q.isbn&&Number(c.score||0)<9000&&!(d.gcdId&&q.startYear))return null;
+    return c;
+  }
+  function fill(row,d){
+    const next={...row},known=mcCredits(row);
+    let changed=false;
+    for(const k of ['publisher','catalogHeader','series','title','subtitle','volume','stage','startYear','edition','pages','format','publicationDate','color','isbn']){
+      const v=k==='catalogHeader'?d.series:d[k];
+      if(empty(row[k])&&!empty(v)&&typeof v!=='object'&&mcSEBibliographic(v)){
+        next[k]=v;changed=true;
+      }
+    }
+    const roles=mcCredits(d);
+    if(!row.authors||typeof row.authors==='object'&&!Array.isArray(row.authors)){
+      for(const [role,name] of Object.entries(roles))if(name&&!known[role]&&empty(row.authors?.[role])){
+        next.authors={...next.authors,[role]:name};changed=true;
+      }
+    }
+    return {next,changed};
+  }
+  async function applyCandidate(original,c,owner){
+    const d=c.data;
+    const read=async()=>{
+      if(account()!==owner)throw Error('Sesión cambiada');
+      const row=await getStore('comics',original.id);
+      if(!row||account()!==owner||identity(row)!==identity(original))throw Error('La ficha ha cambiado. Repite la búsqueda.');
+      return row;
+    };
+    const row=await read();
+    let failed=false;
+    if(!covered(row)&&!covered(original)&&d.coverUrl){
+      const urls=mcSEMergeCovers(d.coverUrl,d.coverUrls||[]).filter(u=>u!==row.coverRejectedSourceUrl);
+      for(const url of urls){
+        try{
+          let changed=false;
+          await CoverVault.attach(row,url,{sync:false,beforeSave:async()=>{
+            const latest=await read();
+            if(covered(latest)||latest.coverRejectedSourceUrl===url)throw Error('Portada modificada');
+            const update=fill(latest,d);changed=update.changed;return update.next;
+          }});
+          return {cover:true,changed,failed:false};
+        }catch(e){failed=true}
+      }
+    }
+    const update=fill(await read(),d);
+    if(update.changed)await putStore('comics',update.next);
+    return {cover:false,changed:update.changed,failed};
+  }
 
-  function progressText(s){return `Revisadas ${s.checked}/${s.total} · guardadas ${s.saved} · sin coincidencia segura ${s.skipped} · incidencias ${s.errors}${stopRequested?' · deteniendo…':''}`}
+  let pending=null;
+  async function find(id){
+    if(locked())return;
+    const owner=account(),x=await getStore('comics',decId(id));
+    if(!x||owner!==account())return;
+    const modal=document.getElementById('modal');
+    modal.innerHTML='<div class="modalbox wide"><div class="modalhead"><b>Buscar portada y datos</b><button class="btn" onclick="closeModal()">Cerrar</button></div><div class="modalbody"><p>'+escOpt([x.publisher,x.catalogHeader||x.series,mcIssueLabel(x.issueNr),x.startYear].filter(Boolean).join(' · '))+'</p><div id="mcMenuResults" class="ficha-search-box" aria-live="polite">Buscando ediciones y créditos…</div></div></div>';
+    modal.classList.remove('hidden');
+    const box=document.getElementById('mcMenuResults'),active=()=>box.isConnected&&account()===owner;
+    pending=null;
+    try{
+      const result=await lookup(x,false,active);
+      if(!active()||!result)return;
+      const list=result.enriched;
+      const warning=result.errors.length?'<p class="small muted">Consulta parcial · '+escOpt([...new Set(result.errors)].join(', '))+'</p>':'';
+      if(!list.length){box.innerHTML=warning+'<p>No se encontró una edición. Comprueba el ISBN o la cabecera en la ficha.</p>';return}
+      pending={x,owner,list,box,index:list.length===1?0:-1};
+      const message=covered(x)?'Se conservará tu portada. Solo se completarán los campos vacíos.':'Solo se completarán los campos vacíos y la portada que falte.';
+      box.innerHTML='<p>'+message+' Comprueba la edición y el ISBN.</p>'+warning+mcSERenderCards(list,pending.index,'AutoCover.pick')+'<div class="result-actions"><button type="button" class="btn primary" id="mcCoverApply" onclick="AutoCover.accept()" '+(list.length>1?'disabled':'')+'>Completar ficha</button></div>';
+    }catch(e){if(active())box.textContent='No se pudo completar la búsqueda. Vuelve a intentarlo.'}
+  }
+  function pick(i){
+    if(!pending?.box.isConnected||!pending.list[i]||pending.saving)return;
+    pending.index=i;
+    pending.box.querySelectorAll('.unified-result').forEach((el,j)=>{
+      el.classList.toggle('selected',i===j);el.querySelector('input').checked=i===j;
+    });
+    pending.box.querySelector('button').disabled=false;
+  }
+  async function accept(){
+    const p=pending;
+    if(!p?.box.isConnected||p.saving||!p.list[p.index]||locked())return;
+    p.saving=true;p.box.querySelector('button').disabled=true;
+    try{
+      const r=await applyCandidate(p.x,p.list[p.index],p.owner);
+      if(p.box.isConnected)closeModal();
+      selected.delete(String(p.x.id));if(!r.failed)review.delete(String(p.x.id));
+      window.CloudSync?.schedule?.();
+      toast(r.failed?(r.changed?'Datos guardados. Queda pendiente la portada.':'No se pudo descargar la portada.'):r.cover?'Portada guardada y ficha revisada':r.changed?'Datos completados':'No hay campos pendientes con datos disponibles');
+      await renderCovers();
+    }catch(e){toast('No se pudo guardar. Vuelve a buscar la edición.')}
+    finally{p.saving=false;if(p.box.isConnected)p.box.querySelector('button').disabled=false}
+  }
+  function progressText(s){return `Revisadas ${s.checked}/${s.total} · portadas ${s.saved} · fichas con datos nuevos ${s.updated} · para revisar ${s.skipped} · sin cambios ${s.same} · incidencias ${s.errors}${stopRequested?' · deteniendo…':''}`}
   function paint(s){lastProgress=progressText(s);const e=document.getElementById('mcAutoCoverProgress');if(e)e.textContent=lastProgress}
-  function updateSelectedCount(){const e=document.getElementById('mcSelectedCount');if(e)e.textContent=`${selected.size.toLocaleString('es-ES')} seleccionadas`}
+  function updateSelectedCount(){const btn=document.getElementById("mcCoverRun");if(btn)btn.disabled=running||!selected.size;const e=document.getElementById('mcSelectedCount');if(e)e.textContent=`${selected.size.toLocaleString('es-ES')} seleccionadas`}
 
-  window.coversView=async function(){return head('Portadas','Filtra por colección, selecciona las fichas que quieras y completa únicamente ese bloque.')+`<div class="notice oknotice"><b>Trabajo por colecciones</b><div class="small muted">Editorial → Serie/Cabecera → Volumen/Etapa → Año. Después selecciona la página o todas las fichas filtradas y completa solo ese bloque.</div></div><div class="panel"><div id="mcCoverControls"></div><div id="coversbody"></div></div>`};
+  window.coversView=async function(){return head('Portadas','Filtra por colección, selecciona las fichas que quieras y completa únicamente ese bloque.')+`<div class="notice oknotice"><b>Trabajo por colecciones</b><div class="small muted">Editorial → Serie/Cabecera → Volumen/Etapa → Año. Se completan los datos vacíos y se conservan las portadas existentes. Si hay varias ediciones, elige una en la búsqueda individual.</div></div><div class="panel"><div id="mcCoverControls"></div><div id="coversbody"></div></div>`};
 
   window.renderCovers=async function(){
     const all=(await allStore('comics')).slice().sort(mcSortRecord),filtered=filterCore(all),own=all.filter(x=>x.coverKey).length,external=all.filter(x=>!x.coverKey&&hasExternal(x)).length,missing=all.length-own-external;
     const pubs=values(rowsBefore(all,'publisher'),'publisher'),headers=values(rowsBefore(all,'catalogHeader'),'catalogHeader'),vols=values(rowsBefore(all,'volume'),'volume'),stages=values(rowsBefore(all,'stage'),'stage'),years=values(rowsBefore(all,'startYear'),'startYear');
-    const pages=Math.max(1,Math.ceil(filtered.length/PER_PAGE));coverPage=Math.max(1,Math.min(coverPage,pages));const slice=filtered.slice((coverPage-1)*PER_PAGE,coverPage*PER_PAGE);lastFilteredIds=slice.filter(x=>!x.coverKey).map(x=>String(x.id));
+    const pages=Math.max(1,Math.ceil(filtered.length/PER_PAGE));coverPage=Math.max(1,Math.min(coverPage,pages));const slice=filtered.slice((coverPage-1)*PER_PAGE,coverPage*PER_PAGE);lastFilteredIds=slice.map(x=>String(x.id));
     const controls=document.getElementById('mcCoverControls');if(!controls)return;
     controls.innerHTML=`
     <div class="mc-cover-filter-dashboard mc-cover-filter-dashboard-v2">
@@ -94,56 +210,71 @@
       <label class="mc-cf mc-cf-stage"><span>◆ ETAPA</span>${selectHtml('stage','Todas las etapas',stages,f.stage)}</label>
       <label class="mc-cf mc-cf-year"><span>◷ AÑO DE INICIO</span>${selectHtml('startYear','Todos los años',years,f.startYear)}</label>
       <label class="mc-cf mc-cf-state"><span>● ESTADO</span><select ${running?'disabled':''} onchange="AutoCover.setStatus(this.value)"><option value="" ${!f.status?'selected':''}>Todos los estados</option><option value="In Collection" ${f.status==='In Collection'?'selected':''}>En colección</option><option value="On Wish List" ${f.status==='On Wish List'?'selected':''}>Wishlist</option><option value="__blank__" ${f.status==='__blank__'?'selected':''}>Sin estado</option></select></label>
-      <div class="mc-cf-hint">Solo fichas sin portada · ${filtered.length.toLocaleString('es-ES')} pendientes con estos filtros</div>
+      <div class="mc-cf-hint"><label><input type="checkbox" onchange="AutoCover.setCoverState(this.checked)" ${running?'disabled':''} ${f.coverState==='all'?'checked':''}> Incluir fichas con portada</label> · ${filtered.length.toLocaleString('es-ES')} fichas con estos filtros</div>
     </div>
     <div class="toolbar" style="padding:12px 15px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="btn" ${running?'disabled':''} onclick="AutoCover.selectPage()">Seleccionar página (${lastFilteredIds.length})</button>
-      <button class="btn" ${running?'disabled':''} onclick="AutoCover.selectFiltered()">Seleccionar todas las filtradas (${filtered.filter(x=>!x.coverKey).length.toLocaleString('es-ES')})</button>
+      <button class="btn" ${running?'disabled':''} onclick="AutoCover.selectFiltered()">Seleccionar todas las filtradas (${filtered.length.toLocaleString('es-ES')})</button>
       <button class="btn" ${running?'disabled':''} onclick="AutoCover.clearSelection()">Deseleccionar</button>
       <span id="mcSelectedCount" class="small muted">${selected.size.toLocaleString('es-ES')} seleccionadas</span>
-      <button class="btn primary" ${running||!selected.size?'disabled':''} onclick="AutoCover.runSelected()">Completar portadas seleccionadas</button>
+      <button class="btn primary" ${running||!selected.size?'disabled':''} id="mcCoverRun" onclick="AutoCover.runSelected()">Completar portadas y datos</button>
       ${running?'<button class="btn" onclick="AutoCover.stop()">Detener</button>':''}
       <span id="mcAutoCoverProgress" class="small muted">${escOpt(lastProgress)}</span>
     </div>`;
-    document.getElementById('coversbody').innerHTML=`<div class="cover-manager-grid">${slice.map(x=>{const id=encId(x.id),checked=selected.has(String(x.id)),disabled=!!x.coverKey||running;return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px"><input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)"></label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div><div class="cover-actions">${!x.coverKey?`<button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">Buscar portada</button>`:''}${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button></div></div></article>`}).join('')||'<div class="empty">No hay fichas con estos filtros.</div>'}</div><div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
+    document.getElementById('coversbody').innerHTML=`<div class="cover-manager-grid">${slice.map(x=>{const id=encId(x.id),checked=selected.has(String(x.id)),disabled=running;return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px"><input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)"></label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div>${review.has(String(x.id))?'<div class="small">Revisar edición o portada</div>':''}<div class="cover-actions"><button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">${covered(x)?'Buscar datos':'Buscar portada y datos'}</button>${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button></div></div></article>`}).join('')||'<div class="empty">No hay fichas con estos filtros.</div>'}</div><div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
     CoverVault?.hydrate?.();updateSelectedCount();
   };
 
   async function runSelected(){
     if(running)return toast('Ya hay un proceso de portadas en marcha');
     if(!selected.size)return toast('Selecciona primero las fichas que quieras completar');
-    if(!window.CoverVault?.hasCredentials?.()){toast('Carga primero la clave y la credencial desde Sincronizar');window.CloudSync?.show?.();return}
-    const all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&!x.coverKey&&!hasExternal(x));
+    if(!window.CoverVault?.attach)return toast('No se pudo iniciar el gestor de portadas');
+    const owner=account(),all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&(f.coverState==='all'||!covered(x)));
+    if(running||owner!==account())return;
     if(!targets.length){clearSelected();await renderCovers();return toast('Las fichas seleccionadas ya tienen portada propia')}
-    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,skipped:0,errors:0};running=true;stopRequested=false;lastProgress='';sharedBatchIndex=null;await renderCovers();paint(s);
+    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,updated:0,same:0,skipped:0,errors:0};running=true;stopRequested=false;lastProgress='';batchContext={};
     try{
+      await renderCovers();paint(s);
       for(const x of batch){
         if(stopRequested)break;
-        try{const c=await candidateFor(x);if(!c)s.skipped++;else{await attach(x,c);s.saved++;await sleep(1100)}}catch(e){console.warn('AutoCover',x.id,e);s.errors++}
+        if(account()!==owner){stopRequested=true;break}
+        try{
+          const result=await lookup(x,true,()=>account()===owner);
+          const candidate=automatic(x,result);
+          if(!candidate){s.skipped++;review.add(String(x.id))}
+          
+          else{
+            const r=await applyCandidate(x,candidate,owner);
+            review.delete(String(x.id));if(r.changed)s.updated++;
+            if(r.failed){s.errors++;review.add(String(x.id))}
+            if(r.cover){s.saved++;await sleep(1100)}
+            else if(!r.changed&&!r.failed)s.same++;
+          }
+        }catch(e){console.warn('AutoCover',x.id,e);s.errors++;review.add(String(x.id))}
         selected.delete(String(x.id));s.checked++;paint(s);if(!stopRequested)await sleep(120);
       }
       window.CloudSync?.schedule?.();
       const remain=selected.size;lastProgress=`${progressText(s)}${remain?` · quedan ${remain.toLocaleString('es-ES')} seleccionadas`:''}`;
-      toast(stopRequested?'Proceso detenido':`Lote terminado: ${s.saved} portadas guardadas`);
-    }finally{running=false;stopRequested=false;sharedBatchIndex=null;await renderCovers()}
+      toast(stopRequested?'Proceso detenido':`${s.saved} portadas guardadas · ${s.updated} fichas con datos nuevos · ${s.skipped} para revisar`);
+    }finally{running=false;stopRequested=false;batchContext={};await renderCovers()}
   }
 
   function resetAfterFilter(){clearSelected();coverPage=1;lastProgress=''}
   function setFilter(k,v){if(locked())return;resetAfterFilter();f[k]=v;const i=order.indexOf(k);if(i>=0)order.slice(i+1).forEach(z=>f[z]='');renderCovers()}
   function setSearch(v){if(locked())return;clearSelected();f.q=v;coverPage=1;clearTimeout(setSearch.t);setSearch.t=setTimeout(()=>renderCovers(),180)}
   function setStatus(v){if(locked())return;resetAfterFilter();f.status=v;renderCovers()}
-  function setCoverState(){return;}
+  function setCoverState(on){if(locked())return;resetAfterFilter();f.coverState=on?'all':'missing';renderCovers()}
   async function selectPage(){if(locked())return;const add=lastFilteredIds.filter(id=>!selected.has(id));if(selected.size+add.length>MAX_SELECT)return toast(`La selección superaría ${MAX_SELECT} fichas. Completa primero el bloque actual.`);add.forEach(id=>selected.add(id));await renderCovers()}
-  async function selectFiltered(){if(locked())return;const rows=filterCore(await allStore('comics')).filter(x=>!x.coverKey);if(!rows.length)return toast('No hay fichas pendientes con estos filtros');if(rows.length>MAX_SELECT)return toast(`El filtro devuelve ${rows.length.toLocaleString('es-ES')} fichas. Usa “Seleccionar página” o acota por serie/volumen/año hasta ${MAX_SELECT} o menos.`);rows.forEach(x=>selected.add(String(x.id)));await renderCovers()}
+  async function selectFiltered(){if(locked())return;const rows=filterCore(await allStore('comics'));if(!rows.length)return toast('No hay fichas fichas con estos filtros');if(rows.length>MAX_SELECT)return toast(`El filtro devuelve ${rows.length.toLocaleString('es-ES')} fichas. Usa “Seleccionar página” o acota por serie/volumen/año hasta ${MAX_SELECT} o menos.`);rows.forEach(x=>selected.add(String(x.id)));await renderCovers()}
   function clearSelection(){if(locked())return;clearSelected();renderCovers()}
   function toggle(id,on){if(locked())return;id=decId(id);if(on&&selected.size>=MAX_SELECT){toast(`Máximo ${MAX_SELECT} fichas seleccionadas`);renderCovers();return}on?selected.add(id):selected.delete(id);updateSelectedCount()}
   function stop(){if(running){stopRequested=true;toast('Deteniendo al terminar la ficha actual')}}
   function prev(){if(locked())return;coverPage=Math.max(1,coverPage-1);renderCovers()}
   function next(){if(locked())return;coverPage++;renderCovers()}
-  async function find(id){if(locked())return;return mcFindCover(decId(id))}
+  
   async function internalize(id){if(locked())return;await mcInternalizeOne(decId(id));await renderCovers()}
   async function upload(id,file){if(locked()||!file)return;await mcUploadCover(decId(id),file);await renderCovers()}
   function edit(id){if(locked())return;editComic(decId(id))}
 
-  window.AutoCover={runSelected,stop,setFilter,setSearch,setStatus,setCoverState,selectPage,selectFiltered,clearSelection,toggle,prev,next,find,internalize,upload,edit};
+  window.AutoCover={runSelected,stop,setFilter,setSearch,setStatus,setCoverState,selectPage,selectFiltered,clearSelection,toggle,prev,next,find,pick,accept,internalize,upload,edit};
 })();
