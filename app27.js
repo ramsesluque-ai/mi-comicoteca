@@ -166,7 +166,7 @@
       if(!mcBookCode(x)&&!list.some(c=>mcGcdId(c.data)||mcBookCode(c.data))){
         list=[...list,...await mcGcdByNumber(x,errors)];
       }
-      const enriched=await mcEnrichEditions(x,list||[],errors);
+      const enriched=await mcEnrichEditions(x,list||[],errors,{batch});
       if(!active())return;
       return {zero,enriched,errors};
   };

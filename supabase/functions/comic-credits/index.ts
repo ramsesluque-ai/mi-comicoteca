@@ -36,7 +36,7 @@ Deno.serve(async (req: Request) => {
       const story_set=(Array.isArray(j.story_set)?j.story_set:[]).map((s:Record<string,unknown>)=>({
         type:s.type,script:s.script,pencils:s.pencils,inks:s.inks,colors:s.colors,translator:s.translator
       }));
-      return Response.json({id,story_set},{headers});
+      return Response.json({id,story_set,cover:typeof j.cover==='string'?j.cover:''},{headers});
     }
     return Response.json({results:(Array.isArray(j)?j:j.results||[]).slice(0,20).map(pick)},{headers});
   }catch{return error(502)}

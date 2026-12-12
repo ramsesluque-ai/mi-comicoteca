@@ -30,11 +30,11 @@
 
   if(typeof window.mcAcceptSeriesQuick==='function'){
     window.mcAcceptSeriesQuick=async function(){
-      const c=MCSearch?.quick?.[MCSearch.selectedQuick]||mcSeriesQuickCandidates?.[mcSeriesQuickSelected],id=MCSearch?.quickId||mcSeriesQuickId;
+      const c=MCSearch?.quickId?MCSearch.quick[MCSearch.selectedQuick]:window.mcSeriesQuickCandidates?.[window.mcSeriesQuickSelected],id=MCSearch?.quickId||mcSeriesQuickId;
       if(!c||!id)return toast('Selecciona un resultado');
       const x=await getStore('comics',id);if(!x)return toast('No se encontró la ficha');
       const d=c.data||{},a=x.authors||{};
-      const y=cleanComic({...x,publisher:x.publisher||d.publisher,catalogHeader:x.catalogHeader||x.series||d.series,series:x.series||x.catalogHeader||d.series,volume:x.volume||d.volume,stage:x.stage||d.stage,startYear:x.startYear||d.startYear,title:x.title||d.title,publicationDate:x.publicationDate||d.publicationDate,pages:x.pages||d.pages,isbn:x.isbn||d.isbn,format:x.format||d.format,authors:{...a,writer:a.writer||d.writer||'',artist:a.artist||d.artist||'',inker:a.inker||d.inker||'',colorist:a.colorist||d.colorist||''}});
+      const y=cleanComic({...x,publisher:x.publisher||d.publisher,catalogHeader:x.catalogHeader||x.series||d.series,series:x.series||x.catalogHeader||d.series,volume:x.volume||d.volume,stage:x.stage||d.stage,startYear:x.startYear||d.startYear,title:x.title||d.title,publicationDate:x.publicationDate||d.publicationDate,pages:x.pages||d.pages,isbn:x.isbn||d.isbn,format:x.format||d.format,authors:{...a,...mcCredits(x,d)}});
       await putStore('comics',y);
       let local=false;
       try{if(!x.coverKey&&!x.coverUrl&&coverUrl(c)&&CoverVault?.attach){await CoverVault.attach(y,coverUrl(c));local=true}}catch(e){console.warn('Portada remota conservada; copia local pendiente',e)}
