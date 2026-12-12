@@ -182,15 +182,21 @@
     try{
       const result=await mcLookupEdition(x,{overlay,active});
       if(!result||!active())return;
-      const {zero,enriched,errors}=result;
-      MCSearch.ficha=enriched;
-      if(enriched.length>1)MCSearch.selectedFicha=-1;
-      const warning=(zero&&enriched.some(c=>mcUnnumbered(c.data.issueNr))?'<div class="notice">El Maestro registra esta obra como tomo único. Comprueba el ISBN antes de aceptar. Se conservará tu número 0.</div>':'')+(errors.length?'<div class="notice">Consulta incompleta. Fuentes no disponibles: '+esc([...new Set(errors)].join(', '))+'</div>':'');
+      const {enriched,errors}=result;
+      // Keep display order and acceptance indices identical. Prefer the
+      // entered ISBN, then editions with covers, then the original order.
+      const isbn=mcBookCode(x);
+      const rank=c=>(isbn&&mcBookCode(c.data)===isbn?4:0)+(c.data.coverUrl?2:0)+(mcBookCode(c.data)?1:0);
+      MCSearch.ficha=[...enriched].sort((a,b)=>rank(b)-rank(a));
+      const choose=enriched.length>1||enriched.some(c=>c.source?.includes('verificar edición')&&!mcSameBook(x,c.data));
+      MCSearch.selectedFicha=choose?-1:0;
+      const warning=errors.length?'<p class="small muted" role="status">No se pudo consultar '+esc([...new Set(errors)].join(', '))+'.</p>':'';
+      const hint=choose?'<p class="small" style="margin:0 0 6px">Selecciona tu edición y comprueba el año y el ISBN antes de aceptar.</p>':'';
       if(!MCSearch.ficha.length){
         const ext='No se ha localizado una ficha de esta edición en las fuentes consultadas. Puedes guardar los datos disponibles sin portada y revisar la imagen por separado.';
         return mcShowSearch('Resultados: datos y portada',warning+mcSEEmpty(x)+`<div class="notice" style="margin-top:12px"><span class="muted">${esc(ext)}</span></div><div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button></div>`);
       }
-      mcShowSearch('Resultados: datos y portada',warning+'<div class="notice">Selecciona la edición correcta. Si no hay imagen, se conservarán los datos bibliográficos y podrás añadir la portada después.</div>'+mcSERenderCards(MCSearch.ficha,MCSearch.selectedFicha,'mcSESelectFicha')+`<div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button><button class="btn primary" onclick="mcAcceptUnified()">Aceptar</button></div>`);
+      mcShowSearch('Resultados: datos y portada',hint+mcSERenderCards(MCSearch.ficha,MCSearch.selectedFicha,'mcSESelectFicha')+warning+`<div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button><button class="btn primary" onclick="mcAcceptUnified()">Aceptar</button></div>`);
     }catch(e){if(!active())return;console.error(e);mcShowSearch('Resultados',`<div class="notice"><b>No se pudo completar la búsqueda.</b><br>${esc(e.message||e)}</div><div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button></div>`)}
   };
   window.mcSearchFichaData=window.mcSearchFichaAll;window.mcSearchFichaCover=window.mcSearchFichaAll;window.mcCompleteByCode=async function(){await window.mcSearchFichaAll()};

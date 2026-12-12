@@ -23,14 +23,23 @@ c.mcGcdRequest=async id=>({...id,story_set:[],cover:url});
  assert.equal(urls.length,2);
  const list=vm.runInContext('MCSearch.ficha',c);
  assert.equal(list.length,2);assert.equal(vm.runInContext('MCSearch.selectedFicha',c),-1);
- assert.equal(list[0].data.isbn,'');assert.equal(list[1].data.isbn,'9788416374595');
+ assert.equal(list[1].data.isbn,'');assert.equal(list[0].data.isbn,'9788416374595');
+ for(const issueNr of ['0','[nn]']){
+   c.mcFormComic=()=>({...x,publisher:'ecc',issueNr});
+   await c.mcSearchFichaAll();
+   assert.ok(box.html.indexOf('9788416374595')<box.html.indexOf('Google Books'));
+   assert.ok(box.html.indexOf('Google Books')>0);
+   assert.doesNotMatch(box.html,/Se conservará tu número 0/);
+   assert.equal(vm.runInContext('MCSearch.selectedFicha',c),-1);
+   assert.equal(vm.runInContext('MCSearch.ficha[0].data.writer',c),'Kurt Busiek');
+ }
  assert.match(box.html,/Brent Anderson/);assert.match(box.html,/Kurt Busiek/);
  assert.equal((await c.mcLookupEdition(x,{menu:true})).enriched.length,2);
- await c.mcSEApplyFields(list[1].data);assert.equal(fields.writer,'Manual');assert.equal(fields.artist,'Brent Anderson');
+ await c.mcSEApplyFields(list[0].data);assert.equal(fields.writer,'Manual');assert.equal(fields.artist,'Brent Anderson');
  await c.lookupScanISBN();assert.match(scan.innerHTML,/Kurt Busiek/);
  const n=urls.length;
  c.Image=class {set src(u){this.naturalWidth=400;this.onload()}};
- const batch=await c.mcEnrichEditions(x,[list[0]],[],{batch:true});
+ const batch=await c.mcEnrichEditions(x,[list[1]],[],{batch:true});
  assert.equal(batch.length,1);assert.equal(batch[0].data.coverUrl,url);assert.equal(urls.length,n);
  assert.equal(await c.mcGcdCover('https://unrelated.invalid/a.jpg'),'');
  const book={title:'Prueba 2',publisher:'ECC Ediciones',publishedDate:'2019',authors:['Autor'],industryIdentifiers:[{identifier:'9780306406157'}]};
