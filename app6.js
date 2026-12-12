@@ -195,19 +195,67 @@ async function mcScanOpen(i){const item=mcScanResults[i];if(item?.personal&&item
  for(const [role,name] of Object.entries(mcCredits(item.row)))mcSetBlank(role,name);
  toast('Revisa los créditos y pulsa Guardar para conservar los cambios.');
 }}
+// The draft belongs to this editor only. Closing it must not affect the next new comic.
+const mcScanDrafts=new WeakMap();
+function mcActiveScanDraft(){
+ return mcScanDrafts.get(document.querySelector('#modal .mc-comic-editor'));
+}
+function mcScanRecord(item,status){
+ const r=item.row,data=mcScanClean(r);
+ const code=mcScanISBN(item.codes)||item.codes[0];
+ const issue=String(r.issueNr??r.issue??'').trim();
+ const number=mcUnnumbered(issue)?'Único':/^(nan|undefined|null|-1)$/i.test(issue)?'':issue;
+ const coverUrl=[r.coverUrl,r.cover_url,r.coverSourceUrl,...(Array.isArray(r.coverUrls)?r.coverUrls:[])].find(u=>typeof u==='string'&&/^https:\/\//i.test(u))||'';
+ return cleanComic({...data,id:uuid('c'),status,issueNr:number,issue:number,coverUrl,
+   masterSourceId:r.id?String(r.id):'',isbn:code,barcode:item.codes[0]});
+}
+function mcScanFormRecord(row,draft){
+ if(!draft||draft.id!==row.id)return row;
+ // A deliberate edit of the identifier must not leave the old barcode attached.
+ const same=mcScanFieldCodes(row.isbn).some(c=>mcScanFieldCodes(draft.isbn).includes(c));
+ const result={...draft,...row,barcode:same?draft.barcode:'',masterSourceId:same?draft.masterSourceId:''};
+ if(!row.publicationDate&&/^\d{4}(-\d{2})?$/.test(draft.publicationDate))result.publicationDate=draft.publicationDate;
+ return result;
+}
+async function mcStoreScan(row){
+ const url=row.coverUrl;
+ if(!url||row.coverKey){await putStore('comics',row);return row}
+ // Keep the exact URL if this host allows display but blocks a private download.
+ const linked={...row,coverSourceUrl:url,coverRemotePending:true};
+ await putStore('comics',linked);
+ const owner=DBN;
+ try{
+   return await CoverVault.attach(linked,url,{sync:false,beforeSave:async()=>{
+     const latest=await getStore('comics',row.id);
+     if(owner!==DBN||!latest||latest.coverKey||latest.coverUrl!==url||latest.isbn!==row.isbn)throw Error('Ficha modificada');
+     const next={...latest};delete next.coverRemotePending;return next;
+   }});
+ }catch(e){console.warn('Copia de portada pendiente',e);return linked}
+}
 async function saveScanned(status,i){
- if(mcScanSaving)return;const item=mcScanResults[i];if(!item||item.personal||!['In Collection','On Wish List'].includes(status)||item.account!==(typeof DBN==='string'?DBN:''))return;
- mcScanSaving=true;try{
- const r=item.row,rows=await allStore('comics');if(item.account!==(typeof DBN==='string'?DBN:''))return;
- const issue=String(r.issueNr??r.issue??'').trim(),knownIssue=issue&&!/^(?:\[?nn\]?|nan|undefined|null)$/i.test(issue);
- const duplicate=rows.find(x=>mcScanExact(x,item.codes)||(r.id&&x.masterSourceId===String(r.id))||(knownIssue&&ckey(x)===ckey(r)&&String(x.issueNr??x.issue??'').trim()===issue));
- if(duplicate){toast('Ya existe una ficha con este código o edición. Revisa su estado.');return editComic(duplicate.id)}
- // Explicit confirmation: external ISBN records often lack a numbered issue.
- if(!knownIssue){await editComic();const fields={...mcCredits(r),edition:r.edition,issueNr:mcUnnumbered(issue)?'Único':'',coverUrl:r.coverUrl,subtitle:r.subtitle,publisher:r.publisher,catalogHeader:r.catalogHeader||r.series||r.title,series:r.series||r.title,title:r.title,isbn:mcScanISBN(item.codes)||item.codes[0],publicationDate:r.publicationDate,pages:r.pages};for(const [key,value] of Object.entries(fields)){const field=document.getElementById('m_'+key);if(field&&value&&!field.value)field.value=String(value)}const statusField=document.getElementById('m_status');if(statusField)statusField.value=status;toast('Confirma los datos e indica el número antes de guardar.');return}
- if(!window.confirm('¿Añadir esta edición a '+(status==='In Collection'?'tu colección':'Wishlist')+'?'))return;
- const data=mcScanClean(r),isbn=mcScanISBN(item.codes),barcode=item.codes[0];
- const x=cleanComic({...data,id:uuid('c'),status,issueNr:issue,issue,masterSourceId:r.id?String(r.id):'',isbn:data.isbn||isbn,barcode:data.barcode||barcode});
- await putStore('comics',x);toast('Ficha creada');await editComic(x.id)
+ if(mcScanSaving)return;
+ const item=mcScanResults[i];
+ if(!item||item.personal||!['In Collection','On Wish List'].includes(status)||item.account!==DBN)return;
+ mcScanSaving=true;
+ try{
+   const rows=await allStore('comics');
+   if(item.account!==DBN||item!==mcScanResults[i])return;
+   const record=mcScanRecord(item,status),issue=record.issueNr;
+   const duplicate=rows.find(x=>mcScanExact(x,item.codes)||(record.masterSourceId&&x.masterSourceId===record.masterSourceId)||
+     (issue&&ckey(x)===ckey(record)&&String(x.issueNr??x.issue??'').trim()===issue));
+   if(duplicate){toast('Ya existe una ficha con este código o edición. Revisa su estado.');await editComic(duplicate.id);return}
+   if(!issue||mcUnnumbered(issue)){
+     await editComic(null,record);
+     toast(issue?'Comprueba la edición y pulsa Guardar.':'Indica el número y pulsa Guardar.');
+     return;
+   }
+   if(!window.confirm('¿Añadir esta edición a '+(status==='In Collection'?'tu colección':'Wishlist')+'?'))return;
+   busy(true,'Guardando el cómic y su portada…');
+   let saved;
+   try{saved=await mcStoreScan(record)}finally{busy(false)}
+   if(item.account!==DBN||item!==mcScanResults[i]||!$('#scanResult'))return;
+   toast(saved.coverRemotePending?'Ficha guardada con portada enlazada.':'Ficha creada');
+   await editComic(record.id);
  }catch(e){toast('No se pudo guardar: '+String(e.message||e))}finally{mcScanSaving=false}
 }
 async function route(v){stopScanner();current=v;page=1;filters={};masterCollection=null;setNav(v);await render()}

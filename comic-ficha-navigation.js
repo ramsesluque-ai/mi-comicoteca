@@ -68,5 +68,5 @@
   document.getElementById('m_issueNr')?.focus();
  }
  window.comicCopyFrom=copy;
- window.editComic=async function(id){await base(id);await decorate(id)};
+ window.editComic=async function(id,draft){await base(id,draft);await decorate(id)};
 })();

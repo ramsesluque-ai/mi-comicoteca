@@ -2,8 +2,8 @@
 /* v14: acciones de enriquecimiento arriba, junto a la portada. */
 let mcUnifiedCandidates=[];
 const mcEditComicV13=editComic;
-editComic=async function(id){
-  await mcEditComicV13(id);
+editComic=async function(id,draft){
+  await mcEditComicV13(id,draft);
   const modal=$('#modal'),top=modal?.querySelector('.formgrid > .span4.toolbar'),foot=modal?.querySelector('.modalfoot');
   if(!top||!foot)return;
   foot.querySelectorAll('button').forEach(b=>{

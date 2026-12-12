@@ -36,5 +36,5 @@
     b.onclick=()=>window.mcDeleteComicCover(id);const first=foot.firstElementChild;first?foot.insertBefore(b,first.nextSibling):foot.appendChild(b);
   }
 
-  window.editComic=async function(id){const r=await baseEdit(id);try{await inject(id)}catch{}return r};
+  window.editComic=async function(id,draft){const r=await baseEdit(id,draft);try{await inject(id)}catch{}return r};
 })();

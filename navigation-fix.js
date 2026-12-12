@@ -19,11 +19,11 @@
   }
 
   if (typeof baseEditComic === 'function') {
-    window.editComic = async function(id) {
+    window.editComic = async function(id,draft) {
       const modal = document.querySelector('#modal');
       const fromSeries = !!(seriesReturn && modal && !modal.classList.contains('hidden') && modal.querySelector('.issue-grid'));
       editingFromSeries = fromSeries;
-      return baseEditComic(id);
+      return baseEditComic(id,draft);
     };
   }
 

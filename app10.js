@@ -1,8 +1,8 @@
 'use strict';
 /* v15: caja de código arriba en ficha + sincronización con ISBN bibliográfico */
 const mcEditComicV14=editComic;
-editComic=async function(id){
-  await mcEditComicV14(id);
+editComic=async function(id,draft){
+  await mcEditComicV14(id,draft);
   const modal=$('#modal'),top=modal?.querySelector('.formgrid > .span4.toolbar'),actions=top?.querySelector('.ficha-top-actions');
   if(!top||!actions)return;
   const isbn=document.getElementById('m_isbn');
