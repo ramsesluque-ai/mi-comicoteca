@@ -273,7 +273,7 @@
    for(const req of await cache.keys()){
     const match=/^https:\/\/mi-comicoteca\.local\/cover\/([A-Za-z0-9_.-]+)$/.exec(req.url);
     if(!match)continue;
-    const id=match[1].replace(/-[a-f0-9]{64}$/,'');
+    const id=match[1].replace(/-(?:[a-f0-9]{20}|[a-f0-9]{64})$/,'');
     if(!rows.has(id)||ambiguous.has(id))continue;
     const response=await cache.match(req);
     if(!response?.ok||!/^image\/(webp|jpeg|png)$/i.test(response.headers.get('Content-Type')?.split(';')[0]||''))continue;
@@ -293,6 +293,61 @@
    ambiguous.size?'Identificadores ambiguos excluidos: '+ambiguous.size:'',
    'Solo lectura. No se ha modificado la colección.'].filter(Boolean).join('\n');
  }
+ // Scan only this user's append-only journal, one cursor row at a time.
+ // A historical link is evidence of a save, not proof the bytes still exist.
+ async function inspectSeriesHistory(database,uid,comic){
+  if(!comic?.id||!comic.publisher||!(comic.catalogHeader||comic.series)||database.name!=='comicteca-user-'+uid)
+   throw Error('No se pudo identificar la serie en esta cuenta');
+  const label=r=>JSON.stringify([r.publisher,r.catalogHeader||r.series,r.startYear,r.volume,r.stage]
+    .map(v=>String(v??'').trim().normalize('NFC').toLowerCase()));
+  const target=label(comic),prefix='mc-history:'+uid+':',versions=[],seen=new Set();
+  const linked=new Set(),credited=new Set(),saved=new Set(),links=new Set(),removed=new Map();
+  const hasCover=r=>!!(r?.coverKey||r?.coverUrl);
+  const fields=['id','publisher','catalogHeader','series','startYear','stage','volume','issueNr','issue','sourceId',
+    'title','subtitle','authors','isbn','barcode','pages','format','edition','publicationDate','color',
+    'universe','character','coverKey','coverUrl','coverSourceUrl','coverUrls','coverSha256'];
+  await new Promise((resolve,reject)=>{
+   const tx=database.transaction('settings','readonly');
+   const request=tx.objectStore('settings').openCursor(root.IDBKeyRange.bound(prefix,prefix+'\uffff'));
+   tx.onabort=()=>reject(tx.error||Error('Historial no disponible'));
+   tx.oncomplete=resolve;
+   request.onsuccess=()=>{
+    const cursor=request.result;
+    if(!cursor)return;
+    const e=cursor.value;
+    if(e.uid===uid&&String(e.key).startsWith(prefix)){
+     const same=r=>r&&r.id===e.id&&label(r)===target;
+     if(same(e.before)&&hasCover(e.before)&&same(e.after)&&!hasCover(e.after)){
+      const op=({save:'guardado',download:'descarga',prepare:'preparación'})[e.operation]||'otro';
+      if(!removed.has(op))removed.set(op,new Set());
+      removed.get(op).add(e.id);
+     }
+     for(const side of ['before','after']){
+      const r=e[side];
+      if(!same(r))continue;
+      const nr=String(r.issueNr??r.issue??'?');
+      if(e.operation==='save'&&side==='after')saved.add(nr);
+      if(hasCover(r))linked.add(nr);
+      if([r.coverUrl,r.coverSourceUrl,...(Array.isArray(r.coverUrls)?r.coverUrls:[])].some(u=>/^https:\/\//i.test(u)))links.add(nr);
+      if(Object.values(r.authors||{}).some(v=>String(v??'').trim()))credited.add(nr);
+      const data=Object.fromEntries(fields.filter(k=>Object.hasOwn(r,k)).map(k=>[k,r[k]]));
+      const key=JSON.stringify(data);
+      if(!seen.has(key)){seen.add(key);versions.push({at:e.at,operation:e.operation,side,data})}
+     }
+    }
+    cursor.continue();
+   };
+  });
+  const ordered=set=>[...set].sort((a,b)=>a.localeCompare(b,'es',{numeric:true})).join(', ');
+  return {versions,report:['Historial local de la serie',
+   'Números con guardados registrados: '+saved.size,
+   'Números con portada en el historial: '+linked.size,
+   'Números con enlace de imagen: '+links.size,
+   'Números con créditos en el historial: '+credited.size,
+   linked.size?'Con portada: '+ordered(linked):'',
+   ...[...removed].map(([op,ids])=>'Fichas que pasaron a estar sin portada en un proceso de '+op+': '+ids.size)
+  ].filter(Boolean).join('\n')};
+ }
  function coverDiagnostic(){
   const fragment=root.location?.hash||'';
   if(!fragment.startsWith('#diagnostico-portada='))return;
@@ -309,11 +364,13 @@
   retry.textContent='Comprobar de nuevo';close.textContent='Cerrar';
   const apply=doc.createElement('button');
   apply.textContent='Aplicar la retirada de la portada';apply.hidden=true;
-  dialog.append(heading,report,apply,retry,close);doc.body.append(dialog);
+  const backup=doc.createElement('button');
+  backup.textContent='Descargar historial de la serie (JSON)';backup.hidden=true;
+  dialog.append(heading,report,apply,retry,backup,close);doc.body.append(dialog);
   close.onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
   async function check(applyRemoval=false){
-   apply.hidden=true;retry.disabled=true;report.textContent='Consultando esta ficha…';
+   backup.hidden=true;backup.onclick=null;apply.hidden=true;retry.disabled=true;report.textContent='Consultando esta ficha…';
    try{
     const options=context(),identity=timerIdentity();
     if(!await authorize(options))throw Error('Esta sesión no tiene la sincronización activa.');
@@ -355,7 +412,20 @@
      try{scan=await inspectSeriesCache(database,uid,local)}
      catch(e){scan='No se pudo completar la comprobación local. '+String(e.message||e)}
      if(!sameTimerAccount(identity)||!dialog.open){dialog.close();return}
-     report.textContent=summary+'\n\n'+scan;
+     report.textContent=summary+'\n\n'+scan+'\n\nConsultando historial local…';
+     try{
+      const history=await inspectSeriesHistory(database,uid,local);
+      if(!sameTimerAccount(identity)||!dialog.open){dialog.close();return}
+      report.textContent=summary+'\n\n'+scan+'\n\n'+history.report;
+      backup.hidden=!history.versions.length;
+      backup.onclick=()=>{
+       if(!sameTimerAccount(identity)||!dialog.open){dialog.close();return}
+       const data={type:'mc-series-history',version:1,versions:history.versions};
+       const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+       const a=doc.createElement('a');a.href=url;a.download='MI_COMICTECA_historial_serie.json';a.click();
+       setTimeout(()=>URL.revokeObjectURL(url),30000);
+      };
+     }catch(e){report.textContent=summary+'\n\n'+scan+'\n\nNo se pudo consultar el historial local.'}
     }
    }catch(error){report.textContent=String(error.message||error)}
    finally{retry.disabled=false}
