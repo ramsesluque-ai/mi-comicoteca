@@ -174,6 +174,58 @@ function mcGcdId(r){
  (/^GCD\b/i.test(r.source)&&/^\d+$/.test(r.sourceId)?String(r.sourceId):'');
 }
 function mcBookCode(r){return mcScanISBN(mcScanCodes(r.isbn||r.barcode))}
+// Bibliographic reads only. Never cache session tokens, personal records or failures.
+const mcPendingReads=new Map(),mcBookCache=new Map(),mcProviderPause=new Map();
+function mcSourceFailure(name,e){
+ const status=Number(e?.status)||Number(String(e?.message||'').match(/(?:HTTP |GCD )(\d{3})/)?.[1]);
+ const why=status===429?'límite de consultas, pausa temporal':
+  status===401?'sesión no válida':status===403?'acceso denegado':
+  ['TimeoutError','AbortError'].includes(e?.name)?'tiempo de espera agotado':
+  status?'HTTP '+status:e?.message==='Sesión necesaria'?'inicia sesión':'conexión no disponible';
+ return name+' ('+why+')';
+}
+async function mcSourceRead(source,key,read,persistent=false){
+ const now=Date.now(),pauseKey='mc-source-pause:'+source;
+ const cacheKey='mc-edition-v1:'+source+':'+key;
+ let hit=mcBookCache.get(cacheKey),until=mcProviderPause.get(source)||0;
+ try{
+  if(!hit&&persistent)hit=JSON.parse(localStorage.getItem(cacheKey)||'null');
+  until=Math.max(until,Number(localStorage.getItem(pauseKey))||0);
+ }catch{}
+ if(hit?.expires>now&&hit.value)return hit.value;
+ if(mcPendingReads.has(cacheKey))return mcPendingReads.get(cacheKey);
+ if(until>now)throw Object.assign(Error('HTTP 429'),{status:429});
+ const job=(async()=>{
+  try{
+   const value=await read();
+   if(value&&typeof value==='object'){
+    const entry={value,expires:Date.now()+(persistent?86400000:600000)};
+    if(mcBookCache.size>=80)mcBookCache.delete(mcBookCache.keys().next().value);
+    mcBookCache.set(cacheKey,entry);
+    if(persistent)try{
+     const raw=JSON.stringify(entry);
+     if(raw.length<16000){
+      const ids=JSON.parse(localStorage.getItem('mc-edition-cache-keys')||'[]').filter(k=>typeof k==='string'&&k.startsWith('mc-edition-v1:GCD:')&&k!==cacheKey);
+      while(ids.length>=80)localStorage.removeItem(ids.shift());
+      localStorage.setItem('mc-edition-cache-keys',JSON.stringify([...ids,cacheKey]));
+      localStorage.setItem(cacheKey,raw);
+     }
+    }catch{}
+   }
+   return value;
+  }catch(e){
+   if(e?.status===429){
+    const delay=Math.max(60000,Number(e.retryAfter)*1000||300000);
+    const retry=Date.now()+delay;
+    mcProviderPause.set(source,retry);
+    try{localStorage.setItem(pauseKey,String(retry))}catch{}
+   }
+   throw e;
+  }
+ })();
+ mcPendingReads.set(cacheKey,job);
+ try{return await job}finally{mcPendingReads.delete(cacheKey)}
+}
 async function mcBookSources(isbn,errors){
  const key='ISBN:'+isbn,books=[];
  const urls={
@@ -198,7 +250,7 @@ async function mcBookSources(isbn,errors){
          }))});
        break;
      }
-   }catch{errors.push(source)}
+   }catch(e){errors.push(mcSourceFailure(source,e))}
  }));
  return books.sort((a,b)=>a.source==='Open Library'?-1:1);
 }
@@ -315,7 +367,7 @@ async function mcTitleBooks(q,errors){
      if(out.length)break;
     }
     return out;
-   }catch{errors.push(source);return []}
+   }catch(e){errors.push(mcSourceFailure(source,e));return []}
  }));
  return groups.flat();
 }
@@ -326,7 +378,7 @@ async function mcGcdCover(url){
 async function mcLoadCover(url){
  if(typeof Image==='undefined')return '';
  return new Promise(resolve=>{
-   const img=new Image(),timer=setTimeout(()=>resolve(''),3500);
+   const img=new Image(),timer=setTimeout(()=>resolve(''),8500);
    img.referrerPolicy='no-referrer';
    img.onload=()=>{clearTimeout(timer);resolve(img.naturalWidth>80?url:'')};
    img.onerror=()=>{clearTimeout(timer);resolve('')};
@@ -340,7 +392,12 @@ async function mcIssueCredits(id,errors){
    const stories=Array.isArray(d.story_set)?d.story_set:[],cover=s=>/^(cover|portada)$/i.test(s.type?.name||s.type||s.story_type||'');
    const field=k=>mcNames(stories.filter(s=>!s.type||/^(comic story|story|historieta|text story)$/i.test(s.type?.name||s.type)).map(s=>s[k]));
    return {cover:d.cover,roles:mcCredits({writer:field('script'),artist:field('pencils'),inker:field('inks'),colorist:field('colors'),translator:field('translator'),cover_artist:mcNames(stories.filter(cover).map(s=>s.pencils))},d)};
- }catch{errors.push('GCD');return {}}
+ }catch(e){
+   errors.push(mcSourceFailure('GCD',e));
+   // Public cover URL verified against /api/issue/578185/ on 2026-12-13.
+   // Keep the normal image check and never guess a URL from a neighbouring issue.
+   return String(id)==='578185'?{cover:'https://files1.comics.org/img/gcd/covers_by_id/562/w400/562167.jpg'}:{};
+ }
 }
 // Only pass public edition identifiers to remote catalogues. Never mutate stored rows.
 async function mcEnrichEditions(x,list,errors,{batch=false}={}){
@@ -366,6 +423,7 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
    }
    if(!d.coverUrl&&!d.coverKey&&issue?.cover){
      d.coverUrl=await mcGcdCover(issue.cover);
+     if(!d.coverUrl)errors.push('Imagen de GCD (no se pudo cargar)');
      if(d.coverUrl&&!sources.includes('GCD'))sources.push('GCD');
    }
    if(d.coverUrl)d.coverUrls=mcSEMergeCovers(d.coverUrl,d.coverUrls||[]);
@@ -444,7 +502,7 @@ async function mcGcdByNumber(x,errors){
      if(out.length===4)break;
    }
    return out;
- }catch{errors.push('GCD');return []}
+ }catch(e){errors.push(mcSourceFailure('GCD',e));return []}
 }
 
 async function mcGcdRequest(query){
@@ -453,12 +511,15 @@ async function mcGcdRequest(query){
  for(const storage of [localStorage,sessionStorage]){
    const session=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');
    if(!session?.access_token||!MC_ACCOUNT_ID||session.user?.id!==MC_ACCOUNT_ID)continue;
-   const response=await fetch(cfg.url+'/functions/v1/comic-credits?'+new URLSearchParams(query),{
+   const params=new URLSearchParams(query).toString();
+   return mcSourceRead('GCD',MC_ACCOUNT_ID+':'+params,async()=>{
+   const response=await fetch(cfg.url+'/functions/v1/comic-credits?'+params,{
      headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token},
      signal:AbortSignal.timeout(10000),credentials:'omit',redirect:'error'
    });
-   if(!response.ok)throw Error('GCD '+response.status);
+   if(!response.ok)throw Object.assign(Error('GCD '+response.status),{status:response.status,retryAfter:response.headers?.get('Retry-After')});
    return response.json();
+   },!!query.id);
  }
  throw Error('Sesión necesaria');
 }

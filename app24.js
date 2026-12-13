@@ -326,6 +326,11 @@
         try{
           const result=await lookup(x,true,()=>account()===owner);
           const candidate=automatic(x,result);
+          if(!candidate?.data?.coverUrl&&result?.errors?.some(reason=>reason.startsWith('GCD (límite de consultas'))){
+            stopRequested=true;
+            toast('GCD ha limitado las consultas. Se conserva la selección pendiente.');
+            break;
+          }
           if(!candidate){
             if(result?.manual||result?.enriched?.length){s.skipped++;await mark(x,'review',latestRun)}
             else if(!result||result.errors?.length){s.errors++;await mark(x,'error',latestRun)}

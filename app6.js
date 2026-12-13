@@ -154,7 +154,18 @@ function mcScanIndexAliases(index){if(mcScanIndexCache?.source===index)return mc
 }
 function mcScanUseCode(code){const input=$('#scanISBN');if(!input)return;input.value=code;lookupScanISBN()}
 function mcScanISBN(codes){return codes.find(c=>/^97[89]\d{10}$/.test(c))||codes.find(c=>/^\d{9}[\dX]$/.test(c))||''}
-async function mcScanJSON(url){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5500);try{const r=await fetch(url,{signal:controller.signal,credentials:'omit'});if(!r.ok)throw Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(timer)}}
+async function mcScanJSON(url){
+ const source=url.startsWith('https://openlibrary.org/')?'Open Library':url.startsWith('https://www.googleapis.com/books/')?'Google Books':'';
+ const read=async()=>{
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),source?11000:5500);
+  try{
+   const r=await fetch(url,{signal:controller.signal,credentials:'omit'});
+   if(!r.ok)throw Object.assign(Error('HTTP '+r.status),{status:r.status,retryAfter:r.headers?.get('Retry-After')});
+   return await r.json();
+  }finally{clearTimeout(timer)}
+ };
+ return source&&typeof mcSourceRead==='function'?mcSourceRead(source,url,read):read();
+}
 function mcScanRows(j){return Array.isArray(j)?j:Array.isArray(j?.items)?j.items:[]}
 function mcScanClean(r){const out={};for(const k of ['publisher','catalogHeader','series','volume','stage','startYear','issueNr','issue','title','subtitle','isbn','barcode','ean','upc','format','publicationDate','pages','color','edition','legalDeposit','source','sourceUrl','externalId','masterComicId','masterSourceId','coverUrl','universe','character','arc'])if(r[k]!=null&&!/^(?:-1|null|undefined|nan)$/i.test(String(r[k]).trim()))out[k]=r[k];out.catalogHeader=out.catalogHeader||out.series||out.title||'';out.series=out.series||out.catalogHeader;out.authors={...(r.authors&&!Array.isArray(r.authors)&&typeof r.authors==='object'?r.authors:{}),...mcCredits(r)};return out}
 async function lookupScanISBN(){
