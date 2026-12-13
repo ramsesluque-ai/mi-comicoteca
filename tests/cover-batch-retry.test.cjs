@@ -1,0 +1,34 @@
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+function setup(count,lookup){
+ const rows=Array.from({length:count},(_,i)=>({id:String(i+1),issueNr:String(i+1),catalogHeader:'1984',publisher:'Toutain'}));
+ const settings=new Map(),progress={},selected={},saved=[];
+ const c={DBN:'test',window:null,console,toast(){},uuid:()=>String(Math.random()),mcSortRecord:()=>0,
+  setTimeout:fn=>fn(),document:{getElementById:id=>({mcAutoCoverProgress:progress,mcSelectedCount:selected})[id]},
+  CoverVault:{attach:async row=>saved.push(row.id)},mcSEMergeCovers:u=>[u],getStore:async(_,id)=>rows.find(r=>r.id===id),
+  putStore:async(k,v)=>{assert.equal(k,'settings');settings.set(v.key,v)},delStore:async(_,k)=>settings.delete(k),
+  allStore:async()=>rows,mcLookupEdition:lookup,mcSEIssue:String,mcStrictCoverMatch:()=>true};
+ c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync('app24.js','utf8'),c);
+ c.renderCovers=async()=>{};
+ return {api:c.AutoCover,progress,selected,settings,saved,c};
+}
+const limited=()=>({errors:Object.assign(['GCD (límite de consultas, pausa temporal)'],{limited:new Set(['GCD'])}),enriched:[]});
+const hit=()=>({errors:[],enriched:[{score:9500,data:{coverUrl:'https://example.invalid/cover.jpg'}}]});
+test('142 seleccionadas: la pausa en la primera no bloquea la siguiente',async()=>{
+ const seen=[];
+ const {api,progress,selected,settings,saved,c}=setup(142,async q=>{seen.push(q.issueNr);return q.issueNr==='2'?hit():limited()});
+ await api.selectFiltered();await api.runSelected();
+ assert.equal(seen.length,142);assert.deepEqual(saved,['2']);assert.match(progress.textContent,/142\/142/);
+ assert.doesNotMatch(progress.textContent,/detenido/);assert.match(selected.textContent,/141 seleccionadas/);
+ assert.equal(settings.get('mc-cover-review-v1:comic:1').state,'retry');
+ c.mcLookupEdition=async()=>hit();await api.runSelected();assert.equal(saved.length,142);
+ assert.equal(saved.filter(id=>id==='2').length,1);assert.match(selected.textContent,/^0 seleccionadas/);
+});
+test('una pausa corta se reintenta una sola vez',async()=>{
+ let calls=0;const {api,c,saved}=setup(1,async()=>++calls===1?limited():hit());
+ c.mcProviderPause=new Map([['GCD',Date.now()+2000]]);
+ await api.selectFiltered();await api.runSelected();assert.equal(calls,2);assert.deepEqual(saved,['1']);
+});
+test('Detener conserva la selección y evita guardar un resultado tardío',async()=>{
+ const {api,saved,settings}=setup(2,async()=>{api.stop();return hit()});
+ await api.selectFiltered();await api.runSelected();assert.equal(saved.length,0);assert.match(settings.get("mc-cover-review-v1:last").text,/detenido/);
+});

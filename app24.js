@@ -19,8 +19,8 @@
   // Review flags live in this account's private IndexedDB. Do not write to comics
   // or its sync outbox for an unsuccessful lookup.
   const flags=new Map(),prefix='mc-cover-review-v1:';
-  const labels={all:'Todas las fichas',missing:'Sin portada',covered:'Con portada',review:'Pendientes de revisión',none:'Sin coincidencias',error:'Con incidencias'};
-  const reasons={review:'Confirma la edición o la portada',none:'No se encontró la edición',error:'No se pudo completar la consulta o guardar la portada'};
+  const labels={all:'Todas las fichas',missing:'Sin portada',covered:'Con portada',retry:'Pendientes de reintento',review:'Pendientes de revisión',none:'Sin coincidencias',error:'Con incidencias'};
+  const reasons={retry:'Fuente en pausa. Vuelve a completar esta ficha más tarde.',review:'Confirma la edición o la portada',none:'No se encontró la edición',error:'No se pudo completar la consulta o guardar la portada'};
   let storageWarning=false,renderTicket=0,latestRun='',onlyRun=false,restored=false;
   async function loadFlags(){
     if(storageWarning)return;
@@ -67,7 +67,7 @@
     await mark({id},'');selected.delete(id);await renderCovers();
   }
   function stateButtons(rows){
-    const totals={all:rows.length,missing:0,covered:0,review:0,none:0,error:0};
+    const totals={all:rows.length,missing:0,covered:0,retry:0,review:0,none:0,error:0};
     for(const x of rows){
       totals[covered(x)?'covered':'missing']++;
       const state=flags.get(String(x.id))?.state;
@@ -81,9 +81,14 @@
       (onlyRun?'<div style="padding:0 15px 10px"><b>Último lote · '+labels[f.coverState]+'</b> <button class="btn sm" onclick="AutoCover.setCoverState(\''+f.coverState+'\')">Ver todos los lotes</button></div>':'')+
       (storageWarning?'<p role="alert">No se han podido conservar los estados en este navegador. Comprueba el espacio disponible.</p>':'');
   }
+  function batchPause(rows){
+    if(running||!latestRun||typeof mcProviderPause==='undefined'||typeof mcSourceNotice!=='function')return '';
+    if(!rows.some(x=>{const f=flags.get(String(x.id));return f?.run===latestRun&&f.state==='retry'}))return '';
+    return mcSourceNotice([...mcProviderPause].filter(([,until])=>until>Date.now()).map(([name])=>name));
+  }
   function batchButtons(rows){
     if(!latestRun||running)return '';
-    const counts={review:0,none:0,error:0};
+    const counts={retry:0,review:0,none:0,error:0};
     for(const x of rows){
       const flag=flags.get(String(x.id));
       if(flag?.run===latestRun)counts[flag.state]++;
@@ -270,7 +275,7 @@
     }catch(e){await mark(p.x,'error');await renderCovers();toast('No se pudo guardar. Vuelve a buscar la edición.')}
     finally{p.saving=false;if(p.box.isConnected)p.box.querySelector('button').disabled=false}
   }
-  function progressText(s,finished=false){return `Revisadas ${s.checked}/${s.total} · portadas ${s.saved} · fichas con datos nuevos ${s.updated}${s.same?' · sin cambios '+s.same:''}${!finished?' · para revisar '+s.skipped+' · sin coincidencias '+s.none+' · incidencias '+s.errors:''}${stopRequested?(finished?' · detenido':' · deteniendo…'):''}`}
+  function progressText(s,finished=false){return `Revisadas ${s.checked}/${s.total} · portadas ${s.saved} · fichas con datos nuevos ${s.updated}${s.same?' · sin cambios '+s.same:''}${s.retry?' · para reintentar '+s.retry:''}${!finished||s.errors||s.skipped||s.none?' · para revisar '+s.skipped+' · sin coincidencias '+s.none+' · incidencias '+s.errors:''}${stopRequested?(finished?' · detenido':' · deteniendo…'):''}`}
   function paint(s){lastProgress=progressText(s);const e=document.getElementById('mcAutoCoverProgress');if(e)e.textContent=lastProgress}
   function updateSelectedCount(){const btn=document.getElementById("mcCoverRun");if(btn)btn.disabled=running||!selected.size;const e=document.getElementById('mcSelectedCount');if(e)e.textContent=`${selected.size.toLocaleString('es-ES')} seleccionadas`}
 
@@ -304,7 +309,7 @@
       <span id="mcSelectedCount" class="small muted">${selected.size.toLocaleString('es-ES')} seleccionadas</span>
       <button class="btn primary" ${running||!selected.size?'disabled':''} id="mcCoverRun" onclick="AutoCover.runSelected()">Completar portadas y datos</button>
       ${running?'<button class="btn" onclick="AutoCover.stop()">Detener</button>':''}
-      <span id="mcAutoCoverProgress" role="status" class="small muted">${escOpt(lastProgress)}</span>${lastProgress?batchButtons(scoped):''}
+      <span id="mcAutoCoverProgress" role="status" class="small muted">${escOpt(lastProgress)}</span>${lastProgress?batchButtons(scoped)+batchPause(scoped):''}
     </div>`;
     document.getElementById('coversbody').innerHTML=`<div class="cover-manager-grid">${slice.map(x=>{const id=encId(x.id),checked=selected.has(String(x.id)),disabled=running;return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px"><input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)"></label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div>${flagCard(x,id)}<div class="cover-actions"><button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">${covered(x)?'Buscar datos':'Buscar portada y datos'}</button>${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button></div></div></article>`}).join('')||'<div class="empty">No hay fichas con estos filtros.</div>'}</div><div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
     CoverVault?.hydrate?.();updateSelectedCount();
@@ -317,22 +322,35 @@
     const owner=account(),all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&matches(x,f.coverState));
     if(running||owner!==account())return;
     if(!targets.length){clearSelected();await renderCovers();return toast('No quedan fichas seleccionadas con estos filtros')}
-    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,updated:0,same:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;lastProgress='';batchContext={};onlyRun=false;latestRun=uuid('cover-run');
+    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;lastProgress='';batchContext={};onlyRun=false;latestRun=uuid('cover-run');
     try{
       await renderCovers();paint(s);
       for(const x of batch){
         if(stopRequested)break;
         if(account()!==owner){stopRequested=true;break}
         try{
-          const result=await lookup(x,true,()=>account()===owner);
-          const candidate=automatic(x,result);
-          if(!candidate?.data?.coverUrl&&result?.errors?.some(reason=>reason.startsWith('GCD (límite de consultas'))){
-            stopRequested=true;
-            toast('GCD ha limitado las consultas. Se conserva la selección pendiente.');
-            break;
+          const active=()=>account()===owner&&!stopRequested;
+          let result=await lookup(x,true,active);
+          if(!active()){stopRequested=true;break}
+          let candidate=automatic(x,result);
+          // The shared gate spaces uncached GCD reads. Retry a very short
+          // wait once, but never block the whole selection on a quota pause.
+          const until=typeof mcProviderPause!=='undefined'?mcProviderPause.get('GCD'):0;
+          const delay=until-Date.now();
+          if(result?.errors?.limited?.has('GCD')&&!candidate?.data?.coverUrl&&delay>0&&delay<=3100){
+            await sleep(delay+100);
+            if(!active()){stopRequested=true;break}
+            const retry=await lookup(x,true,active);
+            if(!active()){stopRequested=true;break}
+            if(retry&&(!retry.errors?.length||retry.enriched?.length)){
+              result=retry;candidate=automatic(x,result);
+            }
           }
+          const limited=result?.errors?.limited?.size>0||result?.errors?.some(reason=>String(reason).includes('(límite de consultas'));
+          const defer=async()=>{s.retry++;await mark(x,'retry',latestRun)};
           if(!candidate){
-            if(result?.manual||result?.enriched?.length){s.skipped++;await mark(x,'review',latestRun)}
+            if(limited&&!result?.manual&&!result?.enriched?.some(c=>c.data?.coverUrl))await defer();
+            else if(result?.manual||result?.enriched?.length){s.skipped++;await mark(x,'review',latestRun)}
             else if(!result||result.errors?.length){s.errors++;await mark(x,'error',latestRun)}
             else{s.none++;await mark(x,'none',latestRun)}
           }
@@ -342,19 +360,24 @@
             if(r.changed)s.updated++;
             if(r.failed){s.errors++;await mark(x,'error',latestRun)}
             else if(!r.cover&&!covered(x)&&!candidate.data.coverUrl){
-              if(result.errors?.length){s.errors++;await mark(x,'error',latestRun)}
+              if(limited)await defer();
+              else if(result.errors?.length){s.errors++;await mark(x,'error',latestRun)}
               else{s.none++;await mark(x,'none',latestRun,'image')}
             }else await mark(x,'');
             if(r.cover){s.saved++;await sleep(1100)}
             else if(!r.changed&&!r.failed&&covered(x))s.same++;
           }
-        }catch(e){console.warn('AutoCover',x.id,e);s.errors++;await mark(x,'error',latestRun)}
-        selected.delete(String(x.id));s.checked++;paint(s);if(!stopRequested)await sleep(120);
+        }catch(e){if(account()!==owner){stopRequested=true;break}console.warn('AutoCover',x.id,e);s.errors++;await mark(x,'error',latestRun)}
+        const flag=flags.get(String(x.id));
+        selected.delete(String(x.id));
+        if(flag?.state==='retry'&&flag.run===latestRun)selected.add(String(x.id));
+        s.checked++;paint(s);updateSelectedCount();if(!stopRequested)await sleep(120);
       }
+      if(account()!==owner)return;
       window.CloudSync?.schedule?.();
       const remain=selected.size;lastProgress=`Último lote · ${progressText(s,true)}${remain?` · quedan ${remain.toLocaleString('es-ES')} seleccionadas`:''}`;
       try{await putStore('settings',{key:prefix+'last',run:latestRun,text:'Último lote · '+progressText(s,true)})}catch{storageWarning=true}
-      toast(stopRequested?'Proceso detenido':`${s.saved} portadas guardadas · ${s.updated} fichas con datos nuevos · ${s.skipped} para revisar`);
+      toast(stopRequested?'Proceso detenido':`${s.saved} portadas guardadas · ${s.updated} fichas con datos nuevos · ${s.skipped} para revisar · ${s.retry} para reintentar`);
     }finally{running=false;stopRequested=false;batchContext={};await renderCovers()}
   }
 

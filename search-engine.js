@@ -275,8 +275,12 @@ function mcGcdId(r){
 function mcBookCode(r){return mcScanISBN(mcScanCodes(r.isbn||r.barcode))}
 // Bibliographic reads only. Never cache session tokens, personal records or failures.
 const mcPendingReads=new Map(),mcBookCache=new Map(),mcProviderPause=new Map();
-function mcSourceFailure(name,e){
+function mcSourceFailure(name,e,errors){
  const status=Number(e?.status)||Number(String(e?.message||'').match(/(?:HTTP |GCD )(\d{3})/)?.[1]);
+ if(status===429&&errors){
+  errors.limited ||= new Set();
+  errors.limited.add(name);
+ }
  const why=status===429?'límite de consultas, pausa temporal':
   status===401?'sesión no válida':status===403?'acceso denegado':
   ['TimeoutError','AbortError'].includes(e?.name)?'tiempo de espera agotado':
@@ -350,7 +354,7 @@ async function mcBookSources(isbn,errors){
          }))});
        break;
      }
-   }catch(e){errors.push(mcSourceFailure(source,e))}
+   }catch(e){errors.push(mcSourceFailure(source,e,errors))}
  }));
  return books.sort((a,b)=>a.source==='Open Library'?-1:1);
 }
@@ -467,7 +471,7 @@ async function mcTitleBooks(q,errors){
      if(out.length)break;
     }
     return out;
-   }catch(e){errors.push(mcSourceFailure(source,e));return []}
+   }catch(e){errors.push(mcSourceFailure(source,e,errors));return []}
  }));
  return groups.flat();
 }
@@ -496,7 +500,7 @@ async function mcIssueCredits(id,errors){
    const field=k=>mcNames(stories.filter(s=>!s.type||/^(comic story|story|historieta|text story)$/i.test(s.type?.name||s.type)).map(s=>s[k]));
    return {cover:d.cover,roles:mcCredits({writer:field('script'),artist:field('pencils'),inker:field('inks'),colorist:field('colors'),translator:field('translator'),cover_artist:mcNames(stories.filter(cover).map(s=>s.pencils))},d)};
  }catch(e){
-   errors.push(mcSourceFailure('GCD',e));
+   errors.push(mcSourceFailure('GCD',e,errors));
    // Public cover URL verified against /api/issue/578185/ on 2026-12-13.
    // Keep the normal image check and never guess a URL from a neighbouring issue.
    return String(id)==='578185'?{cover:'https://files1.comics.org/img/gcd/covers_by_id/562/w400/562167.jpg'}:{};
@@ -606,7 +610,7 @@ async function mcGcdByNumber(x,errors){
      if(out.length===4)break;
    }
    return out;
- }catch(e){errors.push(mcSourceFailure('GCD',e));return []}
+ }catch(e){errors.push(mcSourceFailure('GCD',e,errors));return []}
 }
 
 async function mcGcdRequest(query){
