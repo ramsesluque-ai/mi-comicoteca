@@ -32,3 +32,29 @@ test('Detener conserva la selección y evita guardar un resultado tardío',async
  const {api,saved,settings}=setup(2,async()=>{api.stop();return hit()});
  await api.selectFiltered();await api.runSelected();assert.equal(saved.length,0);assert.match(settings.get("mc-cover-review-v1:last").text,/detenido/);
 });
+test('failed download saves the exact URL and credits in the tracked personal record',async()=>{
+ const {api,c,settings}=setup(1,async()=>({errors:[],enriched:[{score:9500,data:{coverUrl:'https://example.invalid/1.jpg',writer:'Writer',title:'New'}}]}));
+ const row=await c.getStore('comics','1');row.title='Manual';
+ c.mcCredits=d=>d.writer?{writer:d.writer}:{};c.mcSEBibliographic=String;
+ c.CoverVault.attach=async()=>{throw Error('HTTP 403')};
+ const put=c.putStore;
+ let saved;c.putStore=(k,v)=>k==='comics'?(saved=v):put(k,v);
+ await api.selectFiltered();await api.runSelected();
+ assert.equal(saved.coverUrl,'https://example.invalid/1.jpg');assert.equal(saved.coverSourceUrl,saved.coverUrl);
+ assert.equal(saved.coverRemotePending,true);assert.equal(saved.coverSyncPending,false);
+ assert.equal(saved.authors.writer,'Writer');assert.equal(saved.title,'Manual');
+ assert.match(settings.get('mc-cover-review-v1:last').text,/enlaces pendientes de copia 1/);
+});
+test('two alternative editions stay available for manual review without writing the comic',async()=>{
+ const {api,settings}=setup(1,async()=>({errors:[],enriched:[hit().enriched[0],{source:'Second',data:{coverUrl:'https://example.invalid/2.jpg',writer:'Writer'}}]}));
+ await api.selectFiltered();await api.runSelected();
+ const flag=settings.get('mc-cover-review-v1:comic:1');
+ assert.equal(flag.state,'review');assert.equal(flag.options[1].data.writer,'Writer');
+});
+test('a later rejection wins over an in-flight failed download',async()=>{
+ const {api,c}=setup(1,async()=>hit());const row=await c.getStore('comics','1');
+ c.mcCredits=()=>({});let writes=0;const put=c.putStore;
+ c.putStore=(k,v)=>k==='comics'?writes++:put(k,v);
+ c.CoverVault.attach=async(_,url)=>{row.coverRejectedSourceUrl=url;throw Error('rejected')};
+ await api.selectFiltered();await api.runSelected();assert.equal(writes,0);
+});

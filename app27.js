@@ -151,7 +151,14 @@
       if(!list.length)rows=base.length?base:await dataOnly(x,context);
       if(!rows.length&&base?.length)rows=base;
       if(!menu&&rows.length)MCSearch.lastDataOnly=rows.length;
-      if(!list.length)list=await overlayTebeosfera(x,rows,!batch);
+      if(!list.length){
+        // Share one fresh overlay across the selection, without submitting
+        // a separate GitHub bridge write for each comic.
+        if(batch&&typeof window.mcRefreshMasterCoverOverlay==='function'){
+          await (context.overlayRefresh ||= Promise.resolve().then(()=>window.mcRefreshMasterCoverOverlay()).catch(()=>null));
+        }
+        list=await overlayTebeosfera(x,rows,!batch);
+      }
       if(!list.length)list=await cachedBridge(x,rows);
       if(!active())return;
       if(!batch&&!list.length&&localStorage.getItem(TOKEN_KEY)){
@@ -166,7 +173,7 @@
       if(!mcBookCode(x)&&!list.some(c=>mcGcdId(c.data)||mcBookCode(c.data))){
         list=[...list,...await mcGcdByNumber(x,errors)];
       }
-      const enriched=await mcEnrichEditions(x,list||[],errors,{batch});
+      const enriched=await mcEnrichEditions(x,list||[],errors);
       if(!active())return;
       return {zero,enriched,errors};
   };

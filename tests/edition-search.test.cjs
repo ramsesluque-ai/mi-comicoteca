@@ -22,6 +22,10 @@ c.mcGcdRequest=async id=>({...id,story_set:[],cover:url});
  await c.mcSearchFichaAll();
  assert.equal(urls.length,2);
  const list=vm.runInContext('MCSearch.ficha',c);
+ const beforeBatch=urls.length;
+ const fromBatch=await c.mcLookupEdition(x,{menu:true,batch:true});
+ assert.deepEqual(Array.from(fromBatch.enriched,d=>d.data.isbn).sort(),Array.from(list,d=>d.data.isbn).sort());
+ assert.ok(urls.length>beforeBatch,'Portadas also consults title sources without ISBN');
  assert.equal(list.length,2);assert.equal(vm.runInContext('MCSearch.selectedFicha',c),-1);
  assert.equal(list[1].data.isbn,'');assert.equal(list[0].data.isbn,'9788416374595');
  for(const issueNr of ['0','[nn]']){

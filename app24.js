@@ -38,9 +38,20 @@
       for(const row of data)if(Object.prototype.hasOwnProperty.call(reasons,row.state))flags.set(String(row.id),row);
     }catch{storageWarning=true}
   }
-  async function mark(x,state,run='',reason=''){
+  async function mark(x,state,run='',reason='',options=[]){
     const id=String(x.id),key=prefix+'comic:'+id;
     const record={key,id,state,run:run||flags.get(id)?.run||'',reason};
+    if(state==='review'&&options.length){
+      record.identity=identity(x);
+      record.options=options.slice(0,20).map(({source,data})=>{
+        const copy={};
+        for(const key of ['publisher','catalogHeader','series','title','subtitle','volume','stage','startYear','issueNr','edition','pages','format','publicationDate','color','isbn','gcdId','coverUrl','writer','artist','cover_artist','inker','colorist','translator','unspecified']){
+          if(['number','string'].includes(typeof data[key]))copy[key]=data[key];
+        }
+        copy.coverUrls=(data.coverUrls||[]).filter?.(v=>typeof v==='string'&&v.startsWith('https://'))?.slice(0,8)||[];
+        return {source,data:copy};
+      });
+    }
     if(state)flags.set(id,record);else flags.delete(id);
     try{
       if(state)await putStore('settings',record);
@@ -59,6 +70,7 @@
     const flag=flags.get(String(x.id));
     if(!flag)return '';
     return '<div class="small" style="margin:8px 0"><b>'+labels[flag.state]+'</b><br>'+(flag.reason==='image'?'Se localizaron datos, pero falta la portada':reasons[flag.state])+'</div>'+
+      (flag.options?.length&&flag.identity===identity(x)?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.find('${id}',true)">Ver coincidencias guardadas</button>`:'')+
       '<button class="btn sm" '+(running?'disabled':'')+' onclick="AutoCover.resolve(\''+id+'\')">Marcar como revisada</button>';
   }
   async function resolve(id){
@@ -140,7 +152,7 @@
   const identity=x=>JSON.stringify(['publisher','series','catalogHeader','issueNr','issue','volume','stage','startYear','isbn','barcode','publicationDate','edition','title'].map(k=>x[k]));
   function queryFor(x){
     const q={};
-    for(const k of ['publisher','catalogHeader','series','volume','stage','startYear','issueNr','issue','title','isbn','sourceId','masterReconciledId','publicationDate','format','edition'])q[k]=x[k]??'';
+    for(const k of ['publisher','catalogHeader','series','volume','stage','startYear','issueNr','issue','title','isbn','sourceId','source','gcdId','masterSourceId','masterReconciledId','publicationDate','format','edition'])q[k]=x[k]??'';
     q.issueNr=x.issueNr??x.issue??'';
     q.isbn=x.isbn||x.barcode||x.ean||x.upc||'';
     return q;
@@ -154,7 +166,7 @@
     if(approved){
       const index=await (context.shared ||= window.mcSharedCovers(true));
       exact=novaroApprovedCandidate(x,index);
-      if(batch&&!exact)return {enriched:[],errors:[],manual:true};
+      // Missing approved cover: still look for a matching edition and credits.
     }
     const result=await mcLookupEdition(q,{menu:true,batch,active,context});
     if(!result)return null;
@@ -168,9 +180,19 @@
     return result;
   }
   function automatic(x,result){
-    if(!result||result.enriched.length!==1)return null;
-    const c=result.enriched[0],d=c.data,q=queryFor(x);
-    if(result.approved)return c;
+    if(!result?.enriched?.length)return null;
+    if(result.approved)return result.enriched[0];
+    const q=queryFor(x),gid=typeof mcGcdId==='function'?mcGcdId(q):'';
+    const isbn=typeof mcBookCode==='function'?mcBookCode(q):'';
+    let options=result.enriched;
+    if(options.length>1){
+      // A shared title/number alone cannot distinguish reprints.
+      options=options.filter(c=>gid?mcGcdId(c.data)===gid:isbn&&mcSameBook(q,c.data));
+    }
+    if(options.length!==1)return null;
+    const c=options[0],d=c.data;
+    if(gid&&mcGcdId(d)&&mcGcdId(d)!==gid)return null;
+    if(isbn&&mcBookCode(d)&&!mcSameBook(q,d))return null;
     if(q.publisher&&d.publisher&&!mcSEPubCompatible(q.publisher,d.publisher))return null;
     for(const k of ['startYear','volume','stage','edition'])if(!empty(q[k])&&!empty(d[k])&&normIdentity(q[k])!==normIdentity(d[k]))return null;
     if(q.publicationDate&&d.publicationDate&&/^\d{4}-\d{2}/.test(q.publicationDate)&&/^\d{4}-\d{2}/.test(d.publicationDate)&&q.publicationDate.slice(0,7)!==d.publicationDate.slice(0,7))return null;
@@ -207,10 +229,12 @@
       return row;
     };
     const row=await read();
-    let failed=false;
+    let failed=false,links=[];
     if(!covered(row)&&!covered(original)&&d.coverUrl){
       const urls=mcSEMergeCovers(d.coverUrl,d.coverUrls||[]).filter(u=>u!==row.coverRejectedSourceUrl);
       for(const url of urls){
+        if(!/^https:\/\/[^/?#@\s]+(?:[/?#]|$)/i.test(url))continue;
+        links.push(url);
         try{
           let changed=false;
           await CoverVault.attach(row,url,{sync:false,beforeSave:async()=>{
@@ -222,13 +246,19 @@
         }catch(e){failed=true}
       }
     }
-    const update=fill(await read(),d);
-    if(update.changed)await putStore('comics',update.next);
-    return {cover:false,changed:update.changed,failed};
+    // Read again after the network round trip. A newer cover, a rejection,
+    // a deleted record or a different account must always win.
+    const latest=await read(),update=fill(latest,d);
+    links=links.filter(url=>url!==latest.coverRejectedSourceUrl);
+    const linked=failed&&links.length>0&&!covered(latest)&&!covered(original);
+    if(linked)Object.assign(update.next,{coverUrl:links[0],coverSourceUrl:links[0],
+      coverUrls:links,coverRemotePending:true,coverSyncPending:false});
+    if(update.changed||linked)await putStore('comics',update.next);
+    return {cover:false,linked,changed:update.changed,failed:failed&&!linked&&!covered(latest)};
   }
 
   let pending=null;
-  async function find(id){
+  async function find(id,useSaved=false){
     if(locked())return;
     const owner=account(),x=await getStore('comics',decId(id));
     if(!x||owner!==account())return;
@@ -238,12 +268,14 @@
     const box=document.getElementById('mcMenuResults'),active=()=>box.isConnected&&account()===owner;
     pending=null;
     try{
-      const result=await lookup(x,false,active);
+      const cached=flags.get(String(x.id));
+      const saved=useSaved&&cached?.identity===identity(x)&&cached.options?.length;
+      const result=saved?{enriched:cached.options,errors:[]}:await lookup(x,false,active);
       if(!active()||!result)return;
       const list=result.enriched;
       const warning=result.errors.length?'<p class="small muted">Consulta parcial · '+mcSourceNotice(result.errors)+'</p>':'';
       if(!list.length||list.length>1||flags.has(String(x.id))){
-        await mark(x,list.length?'review':result.errors.length?'error':'none');
+        if(list.length||!cached?.options?.length)await mark(x,list.length?'review':result.errors.length?'error':'none','','',list);
         await renderCovers();
         if(!active())return;
       }
@@ -270,12 +302,12 @@
       if(p.box.isConnected)closeModal();
       selected.delete(String(p.x.id));await mark(p.x,r.failed?'error':'');
       window.CloudSync?.schedule?.();
-      toast(r.failed?(r.changed?'Datos guardados. Queda pendiente la portada.':'No se pudo descargar la portada.'):r.cover?'Portada guardada y ficha revisada':r.changed?'Datos completados':'No hay campos pendientes con datos disponibles');
+      toast(r.linked?'Enlace guardado. Copia privada de la portada pendiente.':r.failed?(r.changed?'Datos guardados. Queda pendiente la portada.':'No se pudo descargar la portada.'):r.cover?'Portada guardada y ficha revisada':r.changed?'Datos completados':'No hay campos pendientes con datos disponibles');
       await renderCovers();
     }catch(e){await mark(p.x,'error');await renderCovers();toast('No se pudo guardar. Vuelve a buscar la edición.')}
     finally{p.saving=false;if(p.box.isConnected)p.box.querySelector('button').disabled=false}
   }
-  function progressText(s,finished=false){return `Revisadas ${s.checked}/${s.total} · portadas ${s.saved} · fichas con datos nuevos ${s.updated}${s.same?' · sin cambios '+s.same:''}${s.retry?' · para reintentar '+s.retry:''}${!finished||s.errors||s.skipped||s.none?' · para revisar '+s.skipped+' · sin coincidencias '+s.none+' · incidencias '+s.errors:''}${stopRequested?(finished?' · detenido':' · deteniendo…'):''}`}
+  function progressText(s,finished=false){return `Revisadas ${s.checked}/${s.total} · portadas copiadas ${s.saved} · enlaces pendientes de copia ${s.linked} · fichas con datos nuevos ${s.updated}${s.same?' · sin cambios '+s.same:''}${s.retry?' · para reintentar '+s.retry:''}${!finished||s.errors||s.skipped||s.none?' · para revisar '+s.skipped+' · sin coincidencias '+s.none+' · incidencias '+s.errors:''}${stopRequested?(finished?' · detenido':' · deteniendo…'):''}`}
   function paint(s){lastProgress=progressText(s);const e=document.getElementById('mcAutoCoverProgress');if(e)e.textContent=lastProgress}
   function updateSelectedCount(){const btn=document.getElementById("mcCoverRun");if(btn)btn.disabled=running||!selected.size;const e=document.getElementById('mcSelectedCount');if(e)e.textContent=`${selected.size.toLocaleString('es-ES')} seleccionadas`}
 
@@ -322,7 +354,7 @@
     const owner=account(),all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&matches(x,f.coverState));
     if(running||owner!==account())return;
     if(!targets.length){clearSelected();await renderCovers();return toast('No quedan fichas seleccionadas con estos filtros')}
-    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;lastProgress='';batchContext={};onlyRun=false;latestRun=uuid('cover-run');
+    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,linked:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;lastProgress='';batchContext={};onlyRun=false;latestRun=uuid('cover-run');
     try{
       await renderCovers();paint(s);
       for(const x of batch){
@@ -350,7 +382,7 @@
           const defer=async()=>{s.retry++;await mark(x,'retry',latestRun)};
           if(!candidate){
             if(limited&&!result?.manual&&!result?.enriched?.some(c=>c.data?.coverUrl))await defer();
-            else if(result?.manual||result?.enriched?.length){s.skipped++;await mark(x,'review',latestRun)}
+            else if(result?.manual||result?.enriched?.length){s.skipped++;await mark(x,'review',latestRun,'',result.enriched)}
             else if(!result||result.errors?.length){s.errors++;await mark(x,'error',latestRun)}
             else{s.none++;await mark(x,'none',latestRun)}
           }
@@ -358,7 +390,8 @@
           else{
             const r=await applyCandidate(x,candidate,owner);
             if(r.changed)s.updated++;
-            if(r.failed){s.errors++;await mark(x,'error',latestRun)}
+            if(r.linked){s.linked++;await mark(x,'')}
+            else if(r.failed){s.errors++;await mark(x,'error',latestRun)}
             else if(!r.cover&&!covered(x)&&!candidate.data.coverUrl){
               if(limited)await defer();
               else if(result.errors?.length){s.errors++;await mark(x,'error',latestRun)}
@@ -377,7 +410,7 @@
       window.CloudSync?.schedule?.();
       const remain=selected.size;lastProgress=`Último lote · ${progressText(s,true)}${remain?` · quedan ${remain.toLocaleString('es-ES')} seleccionadas`:''}`;
       try{await putStore('settings',{key:prefix+'last',run:latestRun,text:'Último lote · '+progressText(s,true)})}catch{storageWarning=true}
-      toast(stopRequested?'Proceso detenido':`${s.saved} portadas guardadas · ${s.updated} fichas con datos nuevos · ${s.skipped} para revisar · ${s.retry} para reintentar`);
+      toast(stopRequested?'Proceso detenido':`${s.saved} portadas copiadas · ${s.linked} enlazadas · ${s.updated} fichas con datos nuevos · ${s.skipped} para revisar · ${s.retry} para reintentar`);
     }finally{running=false;stopRequested=false;batchContext={};await renderCovers()}
   }
 
