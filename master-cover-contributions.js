@@ -137,17 +137,38 @@ window.mcProposeMasterCover=function(encoded){
   const results=[],seen=new Set();
   window.mcCoverLookupResults=results;
   const add=(url,label,source,link)=>{if(!url||seen.has(url))return;seen.add(url);results.push({url,label,source,link})};
-  function addCoverCandidate(url,label,source,link){add(url,label,source,link)}
-
-  // Reuse the ficha search engine (including the Maestro's verified overlays and bridge).
-  try{if(typeof window.mcSESearch==='function'){
-    const candidates=await window.mcSESearch({publisher:x.publisher||'',catalogHeader:x.catalogHeader||x.series||'',series:x.catalogHeader||x.series||'',volume:x.volume||'',stage:x.stage||'',startYear:x.startYear||'',issueNr:x.issueNr||x.issue||'',isbn:isbn||'',sourceId:x.sourceId||''});
-    for(const item of candidates||[]){const d=item.data||{};if(d.coverUrl) addCoverCandidate(d.coverUrl,d.title||x.title||title,item.source||'Maestro / búsqueda de ficha',d.sourceUrl||'')}
-  }}catch(e){console.warn('Búsqueda de candidatas del Maestro:',e)}
- 
+  const active=()=>box===document.getElementById('mcContribLookupResults')&&
+    button===document.getElementById('mcContribLookup')&&!modal.classList.contains('hidden');
+  const q={...x,catalogHeader:x.catalogHeader||x.series||'',series:x.series||x.catalogHeader||'',
+    issueNr:String(x.issueNr??'').trim()||String(x.issue??'').trim(),isbn};
+  const errors=[];
+  try{
+    // Match the collection editor, without rendering into the personal editor.
+    const found=await window.mcLookupEdition(q,{menu:true,active});
+    if(!active())return;
+    errors.push(...(found?.errors||[]));
+    const candidates=[...(found?.enriched||[])];
+    // The open master row may not yet be in the local search index.
+    const id=mcGcdId(q);
+    if(id&&!candidates.some(c=>mcGcdId(c.data)===id)){
+      const direct=await mcEnrichEditions(q,[{source:'Maestro',data:{...q,gcdId:id}}],errors);
+      if(!active())return;
+      candidates.unshift(...direct);
+    }
+    for(const item of candidates){
+      const d=item.data||{},label=[d.title||d.catalogHeader||q.title||q.catalogHeader,
+        d.publisher,d.issueNr!=null&&d.issueNr!==''?'nº '+d.issueNr:'',d.publicationDate||d.startYear,d.isbn].filter(Boolean).join(' · ');
+      const source=item.source||'Búsqueda de ficha';
+      const link=/^https:\/\//i.test(d.sourceUrl||'')?d.sourceUrl:'';
+      for(const url of [d.coverUrl,...(Array.isArray(d.coverUrls)?d.coverUrls:[])]){
+        if(typeof url==='string'&&/^https:\/\//i.test(url))add(url,label,source,link);
+      }
+    }
+  }catch(e){errors.push('Búsqueda de edición');console.warn('Búsqueda de candidatas del Maestro:',e)}
+  if(!active())return;
   const code=isbn.replace(/[^0-9X]/gi,'');
   try{
-   if(code){
+   if(code&&!results.length){
     const k='ISBN:'+code;
     try{const r=await fetch('https://openlibrary.org/api/books?bibkeys='+encodeURIComponent(k)+'&format=json&jscmd=data');if(r.ok){const b=(await r.json())[k];if(b?.cover?.medium||b?.cover?.large)add(b.cover.large||b.cover.medium,b.title||title,'Open Library · ISBN',b.url||'https://openlibrary.org/isbn/'+code)}}catch{}
     try{const r=await fetch('https://www.googleapis.com/books/v1/volumes?q='+encodeURIComponent('isbn:'+code)+'&maxResults=5');if(r.ok){const j=await r.json();for(const it of j.items||[]){const d=it.volumeInfo||{};if(!(d.industryIdentifiers||[]).some(i=>String(i.identifier||'').replace(/[^0-9X]/gi,'')===code))continue;const u=d.imageLinks?.thumbnail||d.imageLinks?.smallThumbnail;if(u)add(u.replace(/^http:/,'https:'),d.title||title,'Google Books · ISBN',d.infoLink||'')}}}catch{}
@@ -155,7 +176,7 @@ window.mcProposeMasterCover=function(encoded){
    // Solo resultados por edición comprobada o ISBN exacto; nunca por personaje.
    // Historical issues often lack ISBN and are absent from book-cover APIs.
    // Offer edition-specific source lookups without claiming that an image exists.
-   const edition=[x.publisher||'',x.catalogHeader||x.series||'',x.issueNr||x.issue||'',x.startYear||''].map(s=>String(s||'').trim()).filter(Boolean).join(' ');
+   const edition=[x.publisher||'',x.catalogHeader||x.series||'',q.issueNr,x.startYear||''].map(s=>String(s||'').trim()).filter(Boolean).join(' ');
    const lookupLinks=[];
    const gcdId=String(x.sourceId||x.id||'').replace(/^gcd_/i,'');
    if(/^\\d+$/.test(gcdId))lookupLinks.push({label:'Consultar ficha original en Grand Comics Database',url:'https://www.comics.org/issue/'+gcdId+'/'});
@@ -164,7 +185,9 @@ window.mcProposeMasterCover=function(encoded){
      lookupLinks.push({label:'Buscar portada de esta edición',url:'https://www.google.com/search?tbm=isch&q='+encodeURIComponent(edition+' portada')});
    }
    const alternatives=lookupLinks.length?'<div class="mc-contrib-alternatives"><b>Fuentes para cómics sin ISBN</b><p class="mc-contrib-muted">Estas opciones abren una búsqueda de la edición identificada. No implican que exista una portada disponible ni autorizan copiarla.</p>'+lookupLinks.map(a=>'<a href="'+safe(a.url)+'" target="_blank" rel="noopener noreferrer">'+safe(a.label)+' ↗</a>').join('')+'</div>':'';
+   if(!active())return;
    box.innerHTML=results.length?'<div class="mc-contrib-resultgrid">'+results.slice(0,12).map((a,i)=>'<div class="mc-contrib-result"><img src="'+safe(a.url)+'" loading="lazy" referrerpolicy="no-referrer" alt="Portada candidata" onerror="this.style.display=\'none\'"><span><b>'+safe(a.label)+'</b><small>'+safe(a.source)+'</small><button type="button" class="btn primary" data-cover-choice="'+i+'">Elegir esta portada</button><a href="'+safe(a.link||a.url)+'" target="_blank" rel="noopener noreferrer">Ver fuente ↗</a></span></div>').join('')+'</div><p class="mc-contrib-muted">Selecciona la imagen y revisa que coincida con la editorial, la serie y el número. Después se enviará a la cola privada de revisión del Maestro.</p>':'<p class="mc-contrib-muted">No hay portada automática para esta ficha. Puedes pegar una URL directa de imagen o consultar las fuentes siguientes.</p>';
+   if(errors.length)box.innerHTML+='<p class="mc-contrib-muted">Consulta incompleta. No se pudo consultar '+safe([...new Set(errors)].join(', '))+'.</p>';
    box.innerHTML+=alternatives;
   }catch(e){box.textContent='No se pudo completar la consulta: '+(e.message||e)}
   finally{button.disabled=false}
