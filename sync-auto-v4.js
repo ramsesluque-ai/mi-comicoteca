@@ -304,7 +304,7 @@
    }catch(e){reject(e)}
   });
  }
- function ackUpload(database,{uid,id,expectedRev,record,version}){
+ function ackUpload(database,{uid,id,expectedRev,record,version,keepCoverFor}){
   return new Promise((resolve,reject)=>{
    try{
     const tx=database.transaction(['comics','sync_outbox','sync_baseline'],'readwrite');
@@ -319,7 +319,10 @@
       // another tab while the HTTP request was in flight. Never lose that edit.
       const differs=live===undefined||json(live)!==json(record);
       base.put({id,uid,record,version,at:new Date().toISOString()});
-      if(differs){
+      if(keepCoverFor&&queued?.rev===expectedRev&&live&&json(live)===json(keepCoverFor)){
+       outbox.put({...queued,rev:'image-'+crypto.randomUUID(),coverOnly:true,
+        desiredRecord:live,preEditRecord:record});
+      }else if(differs){
        if(!queued||queued.rev===expectedRev){
         outbox.put({id,uid,rev:'race-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2),
           createdAt:new Date().toISOString(),op:live===undefined?'delete':'save',...(live===undefined?{deletedRecord:record}:{desiredRecord:live,preEditRecord:record})});
@@ -401,7 +404,7 @@
   const all=(await txRows(database,'sync_outbox')).filter(x=>x.uid===uid);
   const liveRevs=new Map(all.map(x=>[x.id,x.rev]));
   for(const [id,f] of failures)if(!liveRevs.has(id)||liveRevs.get(id)!==f.rev)failures.delete(id);
-  const rank=x=>{const f=failures.get(x.id);return !f?0:retryableReason(f.reason)?1:2};
+  const rank=x=>{const f=failures.get(x.id);return !f?(x.coverOnly?1:0):f.coverOnly?4:retryableReason(f.reason)?2:3};
   const entries=all.slice().sort((a,b)=>rank(a)-rank(b)||(failures.get(a.id)?.seq||0)-(failures.get(b.id)?.seq||0)).slice(0,limit);
   const stats={uploaded:0,acknowledged:0,prepared:0,conflicts:[],pending:all.length};
   for(const entry of entries){
@@ -410,6 +413,7 @@
    const local=await txOne(database,'comics',entry.id);
    const storedBaseline=await txOne(database,'sync_baseline',entry.id);
    const baseline=storedBaseline?.uid===uid?storedBaseline:null;
+   let copying=false;
    try{
     const remote=await lookup({uid,session,cfg,id:entry.id,fetcher});
     if(enableTombstones&&['delete','remove'].includes(entry.op)){
@@ -435,10 +439,33 @@
     // Convert HTTPS linked covers only for records the user has SAVED; never
     // bulk-convert the original 16.523 remote records or change them silently.
     // An explicit edit to unrelated fields must not convert an unchanged cover.
-    const metadataOnly=metadataOnlyEdit(entry,local,remote);
-    if(!metadataOnly&&local&&!local.coverKey&&/^https:\/\//i.test(String(local.coverUrl||''))){
+    const linked=(!local.coverKey||local.coverRemotePending===true&&local.coverUrl===local.coverSourceUrl&&!local.coverSyncPending)&&/^https:\/\//i.test(String(local.coverUrl||''));
+    const metadataOnly=!entry.coverOnly&&!(linked&&local.coverRemotePending)&&metadataOnlyEdit(entry,local,remote);
+    // Commit the edition first. Never point at unverified private bytes or
+    // displace a previous private image when the replacement is still local.
+    if(entry.desiredRecord&&!metadataOnly&&(linked||local.coverSyncPending&&local.coverKey)){
+     const record={...local};
+     if(!linked||local.coverKey||remote?.record?.coverKey){
+      for(const key of Object.keys(record))if(/^cover/i.test(key))delete record[key];
+      for(const [key,value] of Object.entries(remote?.record||{}))if(/^cover/i.test(key))record[key]=value;
+     }
+     const confirmed=remote&&json(remote.record)===json(record);
+     if(!confirmed||!entry.coverOnly){
+      const newer=await txOne(database,'sync_outbox',entry.id);
+      const live=await txOne(database,'comics',entry.id);
+      if(newer?.uid!==uid||newer.rev!==entry.rev||!live||json(live)!==json(local))continue;
+      const version=confirmed?remote.version:await engine().pushOne({session,cfg,fetcher,item:{
+       id:entry.id,record,mode:decision.mode,expectedVersion:decision.expectedVersion
+      }});
+      await ackUpload(database,{uid,id:entry.id,expectedRev:entry.rev,record,version,keepCoverFor:local});
+      if(!confirmed)stats.uploaded++;
+      continue;
+     }
+    }
+    if(!metadataOnly&&linked){
+     copying=true;
      assert(typeof coverTransport?.prepareLinked==='function','No está disponible la copia privada de portadas enlazadas');
-     const prepared=await coverTransport.prepareLinked({record:local,uid,session,cfg});
+     const prepared=await coverTransport.prepareLinked({record:local.coverKey?{...local,coverKey:''}:local,uid,session,cfg});
      assert(prepared?.id===local.id&&/^[A-Za-z0-9_.-]{1,180}$/.test(String(prepared.coverKey||''))&&
       /^[a-f0-9]{64}$/.test(String(prepared.coverSha256||'')),
       'La portada enlazada no se convirtió en una copia privada válida');
@@ -480,6 +507,7 @@
      // The existing authenticated row keeps its exact cover fields; CAS
      // still guards the metadata update. Recovery verifies the bytes separately.
     if(decision.record?.coverKey&&!reuseCover){
+     copying=true;
      assert(typeof coverTransport?.upload==='function','No existe transporte de portadas verificable');
      // A title/status edit does not replace the cover. The authenticated
      // remote row identifies the same immutable private object and hash.
@@ -503,6 +531,7 @@
       stats.prepared++;continue;
      }
     }
+    copying=false;
     const newer=await txOne(database,'sync_outbox',entry.id);
     const live=await txOne(database,'comics',entry.id);
     if(!newer||newer.uid!==uid||newer.rev!==entry.rev||!live||json(live)!==json(local)){
@@ -513,7 +542,11 @@
     }});
     await ackUpload(database,{uid,id:entry.id,expectedRev:entry.rev,record:decision.record,version});
     stats.uploaded++;
-   }catch(error){stats.conflicts.push({id:entry.id,reason:String(error.message||error)})}
+   }catch(error){
+    const reason=String(error.message||error);
+    if(copying&&entry.coverOnly)failures.set(entry.id,{rev:entry.rev,reason,coverOnly:true,seq:++state.seq});
+    else stats.conflicts.push({id:entry.id,reason});
+   }
    onProgress({stage:'upload',...stats});
   }
   const attempted=new Map(entries.map(x=>[x.id,x.rev]));
@@ -523,10 +556,12 @@
   const remaining=new Map(pending.map(x=>[x.id,x.rev]));
   for(const [id,f] of failures)if(!remaining.has(id)||remaining.get(id)!==f.rev)failures.delete(id);
   stats.pending=pending.length;
+  stats.coverPending=pending.filter(x=>x.coverOnly&&!stats.conflicts.some(c=>c.id===x.id)).length;
+  stats.dataPending=pending.length-stats.coverPending;
   stats.unattempted=pending.filter(x=>!failures.has(x.id)).length;
-  stats.retryablePending=[...failures.values()].filter(f=>retryableReason(f.reason)).length;
+  stats.retryablePending=[...failures.values()].filter(f=>f.coverOnly||retryableReason(f.reason)).length;
   const reported=new Map(stats.conflicts.map(x=>[x.id,x]));
-  for(const [id,f] of failures)reported.set(id,{id,reason:f.reason});
+  for(const [id,f] of failures)if(!f.coverOnly)reported.set(id,{id,reason:f.reason});
   stats.conflicts=[...reported.values()];
   return stats;
  }
@@ -648,3 +683,4 @@
  root.MCAutoSyncV4=api;
  if(typeof module!=='undefined'&&module.exports)module.exports=api;
 })(typeof window!=='undefined'?window:globalThis);
+

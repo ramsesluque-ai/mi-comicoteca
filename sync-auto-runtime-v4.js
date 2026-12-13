@@ -86,7 +86,7 @@
   // Back off when the queue stays pending without a confirmed change.
   const progressed=sent.uploaded>0||sent.acknowledged>0||sent.prepared>0;
   if(progressed)retryMs=5000;
-  const delay=retryMs;
+  const delay=sent.coverPending&&!sent.unattempted?Math.max(60000,retryMs):retryMs;
   if(!progressed)retryMs=Math.min(retryMs*2,300000);
   pendingRetryMode=retryMode;
   const identity=timerIdentity();
@@ -120,6 +120,8 @@
    if(STATE.lastConflicts)console.info('MI COMICTECA piloto V4',STATE.pilotReasons);
   }
   STATE.pending=result?.sent?.pending??null;
+  STATE.coverPending=result?.sent?.coverPending??null;
+  STATE.dataPending=result?.sent?.dataPending??null;
   STATE.lastError=STATE.lastConflicts?'Hay '+STATE.lastConflicts+' cambios que requieren revisión o reconexión':null;
   // A later successful upload can overtake a previously scheduled retry.
   // Cancel that obsolete retry and reset backoff only after the outbox is
@@ -142,7 +144,7 @@
   if(retryDownload){
    if(timer&&pendingRetryMode==='push'){clearTimeout(timer);timer=null}
    reschedulePending({pending:Number(result.received.retryablePending),unattempted:0,retryablePending:Number(result.received.retryablePending),conflicts:result.received.conflicts||[]},'both');
-  }else reschedulePending(result?.sent,mode);
+  }else reschedulePending(result?.sent,result?.sent?.coverPending&&!result.sent.dataPending&&!unfinishedPull?'push':mode);
   const recoveredCoverKeys=result?.received?.recoveredCoverKeys||[];
   if(recoveredCoverKeys.length){
    root.dispatchEvent(new CustomEvent('mc-private-covers-recovered',{detail:{keys:recoveredCoverKeys}}));
@@ -260,7 +262,7 @@
     if(r.id&&!r.deleted&&label(r)===target){
      const key=String(r.id).replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,110);
      if(rows.has(key))ambiguous.add(key);
-     rows.set(key,{nr:String(r.issueNr??r.issue??'?'),linked:!!(r.coverKey||r.coverUrl),pending:!!r.coverSyncPending});
+     rows.set(key,{nr:String(r.issueNr??r.issue??'?'),linked:!!(r.coverKey||r.coverUrl),pending:!!(r.coverSyncPending||r.coverRemotePending&&!r.coverKey)});
     }
     cursor.continue();
    };
@@ -400,10 +402,10 @@
     }
     apply.hidden=!canApply;
     const plan=engine.decidePull({local,remote,baseline,pending});
-    const label=row=>!row?'ficha ausente':row.coverKey||row.coverUrl?'con portada':'sin portada';
+    const label=row=>!row?'ficha ausente':row.coverKey?'con referencia privada':row.coverUrl?'con enlace externo, sin copia privada':'sin portada';
     report.textContent=['En este navegador: '+label(local),'En la nube: '+label(remote?.record),
      'Versión previamente confirmada: '+(baseline?.version||'ninguna'),
-     'Cambio local pendiente: '+(pending?'sí':'no'),'Decisión de descarga: '+(plan.reason||plan.action),
+     'Cambio local pendiente: '+(pending?(entry.coverOnly&&remote&&!remote.deleted&&baseline?.version===remote.version?'solo queda la portada, datos confirmados':'sí'):'no'),'Decisión de descarga: '+(plan.reason||plan.action),
      'Último error de sincronización: '+(STATE.lastError||'ninguno registrado')].join('\n');
     if(local&&dialog.open){
      const summary=report.textContent;

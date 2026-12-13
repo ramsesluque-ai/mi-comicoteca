@@ -175,7 +175,10 @@
    const conflicts=(result?.sent?.conflicts?.length||0)+(result?.received?.conflicts?.length||0);
    const pending=Number(result?.sent?.pending||0);
    const uploads=Number(result?.sent?.uploaded||0),downloads=Number(result?.received?.downloaded||0);
-   const message=conflicts||pending?
+   const images=Number(result?.sent?.coverPending||0);
+   const message=images&&!conflicts?
+    (pending===images?'Datos confirmados en la nube. ':'Fichas pendientes de envío: '+(pending-images)+'. ')+
+    'Portadas pendientes de copia privada: '+images+'. Se reintentará automáticamente.':conflicts||pending?
     'Datos protegidos: '+uploads+' enviados, '+downloads+' recuperados; '+pending+' pendientes y '+conflicts+' conflictos por revisar.':
     'Sincronización verificada: '+uploads+' enviados y '+downloads+' recuperados. Las portadas privadas se comprueban junto a las fichas.';
    if(typeof toast==='function')toast(message);

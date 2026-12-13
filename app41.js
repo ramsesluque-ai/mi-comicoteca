@@ -73,7 +73,7 @@
       if(!record?.id)throw Error('No se pudo identificar la ficha abierta');
       await window.CoverVault.attachFile(record,file,{sync:false});
       try{window.CloudSync?.schedule?.()}catch{}
-      window.toast?.('Portada importada y guardada en esta ficha');
+      window.toast?.('Portada guardada en este dispositivo. Pendiente de sincronización.');
       await window.editComic?.(record.id);
     }catch(e){
       console.error(e);
@@ -84,6 +84,32 @@
   }
   window.mcImportLocalCover=importLocalCover;
 
+  let statusRead=0;
+  async function showSyncStatus(){
+    const node=document.querySelector('#modal [data-cover-status]');
+    if(!node||typeof db==='undefined'||!db||typeof MC_ACCOUNT_ID!=='string'||typeof DBN!=='string')return;
+    const uid=MC_ACCOUNT_ID,database=db,api=window.MCAutoSyncV4;
+    if(!api||!uid||DBN!=='comicteca-user-'+uid)return;
+    const save=document.querySelector('#modal button[onclick*="saveComic("]');
+    const id=save?.getAttribute('onclick')?.match(/saveComic\(['"]([^'"]+)/)?.[1];
+    if(!id)return;
+    const request=++statusRead;
+    try{
+      const [live,queued,base]=await Promise.all(['comics','sync_outbox','sync_baseline'].map(k=>api.txOne(database,k,id)));
+      if(!node.isConnected||request!==statusRead||uid!==MC_ACCOUNT_ID||database!==db||!live)return;
+      const same=(x,y)=>x&&y&&window.MCSyncV3Core.canonical(x)===window.MCSyncV3Core.canonical(y);
+      let label='Sin confirmación de la nube';
+      if(queued?.uid===uid){
+        label=queued.coverOnly&&base?.uid===uid&&same(base.record,queued.preEditRecord)&&same(live,queued.desiredRecord)?
+          'Datos confirmados en la nube · copia de portada pendiente':'Guardado en este dispositivo · sincronización pendiente';
+      }else if(!queued&&base?.uid===uid&&!base.deleted&&same(live,base.record)){
+        label=live.coverKey?'Ficha en la nube · referencia privada':live.coverUrl?'Ficha y enlace en la nube · sin copia privada':'Ficha en la nube · sin portada';
+      }
+      if(node.textContent!==label)node.textContent=label;
+    }catch{if(request===statusRead)node.textContent='No se pudo comprobar el guardado'}
+  }
+  window.addEventListener('mc-local-comic-saved',showSyncStatus);
+  window.addEventListener('mc-sync-v4-status',showSyncStatus);
   function enhanceCoverImport(){
     const modal=document.getElementById('modal');
     if(!modal||modal.classList.contains('hidden'))return;
@@ -93,8 +119,13 @@
     box.setAttribute('data-local-cover-import','');
     box.style.cssText='display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;margin-top:8px';
     box.innerHTML=`<input id="mcLocalCoverFile" type="file" accept="image/*" hidden onchange="mcImportLocalCover(this)"><button type="button" class="btn mc-local-cover-btn" onclick="document.getElementById('mcLocalCoverFile')?.click()">📁 Importar portada</button>`;
+    const status=document.createElement('span');
+    status.setAttribute('data-cover-status','');
+    status.setAttribute('role','status');
+    box.appendChild(status);
     const actions=toolbar.querySelector('.ficha-top-actions');
     if(actions)actions.appendChild(box);else toolbar.appendChild(box);
+    showSyncStatus();
   }
 
   /* Compras también debe considerar una portada propia aunque coverUrl esté vacío. */

@@ -151,7 +151,7 @@
   assertAccount(uid,session);
   check(typeof root.CoverVault?.fetchAndCompress==='function','El recuperador de imágenes no está disponible');
   // This is a browser CORS download, never a blind link transfer. If the
-  // image host forbids CORS or gives an invalid image, no cloud data is changed.
+  // image host forbids CORS or gives an invalid image, no private key is published.
   const blob=await root.CoverVault.fetchAndCompress(link);
   const proof=await integrity(blob);
   const safeId=id.replace(/[^A-Za-z0-9_.-]/g,'_').slice(0,145);
@@ -160,7 +160,7 @@
   // Avoid creating a reference to bytes until the local cached copy exists.
   await putCache(uid,key,blob);
   return {...record,coverKey:key,coverSha256:proof.sha256,
-    coverSourceUrl:link,coverSyncPending:true};
+    coverSourceUrl:link,coverRemotePending:false,coverSyncPending:true};
  }
 
  const api={cacheName,cacheUrl,mimeFromBlob,integrity,fromCache,putCache,remoteUrl,uploadUrl,getRemote,upload,download,verifyCached,verifyExisting,prepareLinked};
