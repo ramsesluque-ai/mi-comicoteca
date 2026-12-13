@@ -240,6 +240,59 @@
   lastOnReturn=Date.now();
   work('both').catch(e=>console.warn('MI COMICTECA recuperación pendiente',e));
  }
+ // Read only the active account's cache. An old version can also be a deliberate
+ // replacement or removal, so never reattach a file based on its name alone.
+ async function inspectSeriesCache(database,uid,comic){
+  if(!comic?.id||!comic.publisher||!(comic.catalogHeader||comic.series))throw Error('Falta identificar la serie local');
+  if(database.name!=='comicteca-user-'+uid)throw Error('Cuenta distinta');
+  const label=r=>JSON.stringify([r.publisher,r.catalogHeader||r.series,r.startYear,r.volume,r.stage]
+    .map(v=>String(v??'').trim().normalize('NFC').toLowerCase()));
+  const target=label(comic),rows=new Map(),ambiguous=new Set();
+  await new Promise((resolve,reject)=>{
+   const tx=database.transaction('comics','readonly');
+   const request=tx.objectStore('comics').openCursor();
+   tx.onabort=()=>reject(tx.error||Error('No se pudo leer el catálogo'));
+   tx.oncomplete=resolve;
+   request.onsuccess=()=>{
+    const cursor=request.result;
+    if(!cursor)return;
+    const r=cursor.value;
+    if(r.id&&!r.deleted&&label(r)===target){
+     const key=String(r.id).replace(/[^a-zA-Z0-9_.-]/g,'_').slice(0,110);
+     if(rows.has(key))ambiguous.add(key);
+     rows.set(key,{nr:String(r.issueNr??r.issue??'?'),linked:!!(r.coverKey||r.coverUrl),pending:!!r.coverSyncPending});
+    }
+    cursor.continue();
+   };
+  });
+  const name='mi-comicoteca-cover-user-'+uid;
+  if(!root.caches)throw Error('El navegador no permite consultar la caché');
+  const matches=new Map();
+  if(await root.caches.has(name)){
+   const cache=await root.caches.open(name);
+   for(const req of await cache.keys()){
+    const match=/^https:\/\/mi-comicoteca\.local\/cover\/([A-Za-z0-9_.-]+)$/.exec(req.url);
+    if(!match)continue;
+    const id=match[1].replace(/-[a-f0-9]{64}$/,'');
+    if(!rows.has(id)||ambiguous.has(id))continue;
+    const response=await cache.match(req);
+    if(!response?.ok||!/^image\/(webp|jpeg|png)$/i.test(response.headers.get('Content-Type')?.split(';')[0]||''))continue;
+    const blob=await response.blob();
+    if(!blob.size)continue;
+    if(!matches.has(id))matches.set(id,true);
+   }
+  }
+  const found=[...matches].filter(([key])=>!rows.get(key).linked);
+  const numbers=found.map(([key])=>rows.get(key).nr).sort((a,b)=>a.localeCompare(b,'es',{numeric:true}));
+  return ['Serie local · '+(comic.catalogHeader||comic.series)+' · '+rows.size+' fichas',
+   'Con referencia de portada: '+[...rows.values()].filter(r=>r.linked).length,
+   'Con subida de portada pendiente: '+[...rows.values()].filter(r=>r.pending).length,
+   'Con archivo en caché: '+matches.size,
+   'Con archivo en caché pero sin vínculo: '+found.length,
+   numbers.length?'Números para revisar: '+numbers.join(', '):'',
+   ambiguous.size?'Identificadores ambiguos excluidos: '+ambiguous.size:'',
+   'Solo lectura. No se ha modificado la colección.'].filter(Boolean).join('\n');
+ }
  function coverDiagnostic(){
   const fragment=root.location?.hash||'';
   if(!fragment.startsWith('#diagnostico-portada='))return;
@@ -251,6 +304,7 @@
   const retry=doc.createElement('button'),close=doc.createElement('button');
   dialog.id='mc-cover-diagnostic';
   heading.textContent='Comprobar portada';
+  dialog.style.cssText='max-width:min(94vw,680px);max-height:85vh;overflow:auto;box-sizing:border-box';
   report.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere';
   retry.textContent='Comprobar de nuevo';close.textContent='Cerrar';
   const apply=doc.createElement('button');
@@ -294,6 +348,15 @@
      'Versión previamente confirmada: '+(baseline?.version||'ninguna'),
      'Cambio local pendiente: '+(pending?'sí':'no'),'Decisión de descarga: '+(plan.reason||plan.action),
      'Último error de sincronización: '+(STATE.lastError||'ninguno registrado')].join('\n');
+    if(local&&dialog.open){
+     const summary=report.textContent;
+     report.textContent=summary+'\n\nComprobando archivos de esta serie en el navegador…';
+     let scan;
+     try{scan=await inspectSeriesCache(database,uid,local)}
+     catch(e){scan='No se pudo completar la comprobación local. '+String(e.message||e)}
+     if(!sameTimerAccount(identity)||!dialog.open){dialog.close();return}
+     report.textContent=summary+'\n\n'+scan;
+    }
    }catch(error){report.textContent=String(error.message||error)}
    finally{retry.disabled=false}
   }
