@@ -15,7 +15,7 @@ window.mcMasterSetFilter=function(field,value){
 };
 const info=()=>'<div class="mc-master-info">Selecciona una editorial para explorar sus colecciones. Los datos se cargan por editorial para mantener el catálogo ágil.</div>';
 masterView=async function(){
- const idx=await mcSEMasterIndex();
+ const idx=await mcMasterIndexWithArchive();
  state.publisher=filters.publisher||state.publisher||'';
  state.q=filters.q||state.q||'';
  return head('Maestro',idx.totalIssues.toLocaleString('es-ES')+' ejemplares · '+idx.totalSeries.toLocaleString('es-ES')+' series · '+idx.totalPublishers.toLocaleString('es-ES')+' editoriales')+
@@ -36,7 +36,7 @@ renderMaster=async function(){
  const pub=document.getElementById('mpub')?.value||'';
  state.publisher=pub;filters.publisher=pub;
  const q=normalize(document.getElementById('mq')?.value||'');state.q=q;filters.q=q;const textMatch=mcTextFilter(q);
- const idx=await mcSEMasterIndex();
+ const idx=await mcMasterIndexWithArchive();
  if(token!==state.serial)return;
  const hint=document.getElementById('mc-master-filter-hint');
  if(hint)hint.textContent=[q&&'Búsqueda activa',pub&&'Editorial: '+pub,state.header&&'Cabecera: '+state.header,state.volume&&'Volumen: '+state.volume,state.stage&&'Etapa: '+state.stage,state.year&&'Año: '+state.year].filter(Boolean).join(' · ')||'Sin filtros activos · se muestran todos los registros';

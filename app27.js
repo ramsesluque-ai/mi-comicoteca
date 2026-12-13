@@ -190,7 +190,7 @@
       MCSearch.ficha=[...enriched].sort((a,b)=>rank(b)-rank(a));
       const choose=enriched.length>1||enriched.some(c=>c.source?.includes('verificar edición')&&!mcSameBook(x,c.data));
       MCSearch.selectedFicha=choose?-1:0;
-      const warning=errors.length?'<p class="small muted" role="status">No se pudo consultar '+esc([...new Set(errors)].join(', '))+'.</p>':'';
+      const warning=errors.length?'<p class="small muted" role="status">No se pudo consultar '+mcSourceNotice(errors)+'.</p>':'';
       const hint=choose?'<p class="small" style="margin:0 0 6px">Selecciona tu edición y comprueba el año y el ISBN antes de aceptar.</p>':'';
       if(!MCSearch.ficha.length){
         const ext='No se ha localizado una ficha de esta edición en las fuentes consultadas. Puedes guardar los datos disponibles sin portada y revisar la imagen por separado.';

@@ -236,7 +236,7 @@
       const result=await lookup(x,false,active);
       if(!active()||!result)return;
       const list=result.enriched;
-      const warning=result.errors.length?'<p class="small muted">Consulta parcial · '+escOpt([...new Set(result.errors)].join(', '))+'</p>':'';
+      const warning=result.errors.length?'<p class="small muted">Consulta parcial · '+mcSourceNotice(result.errors)+'</p>':'';
       if(!list.length||list.length>1||flags.has(String(x.id))){
         await mark(x,list.length?'review':result.errors.length?'error':'none');
         await renderCovers();

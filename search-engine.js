@@ -50,11 +50,110 @@ function mcSEFromRow(x,r,overrides){const code=mcSECode(r.isbn||r.barcode||''),o
 function mcSEValid(x,c,needCover=true){const d=c?.data||{},wanted=mcSEIssue(x.issueNr??x.issue??''),code=mcSECode(x.isbn||'');if(wanted&&!/^(único|unico)$/i.test(wanted)&&d.issueNr&&!mcSEIssueExact(wanted,d.issueNr))return false;if(code&&d.isbn&&mcSECode(d.isbn)!==code&&!mcSameBook(x,d))return false;const q=x.catalogHeader||x.series||'',s=d.series||q;if(q&&s&&mcSESeriesScore(q,s)<0.55&&!(code&&mcSECode(d.isbn)===code))return false;if(x.publisher&&d.publisher&&!mcSEPubCompatible(x.publisher,d.publisher))return false;if(needCover&&!d.coverUrl)return false;return!!(d.title||d.series||d.isbn||d.publisher)}
 function mcSESort(x,a,b){return Number(b.score||0)-Number(a.score||0)}
 
+// Bibliographic overlay only. An unavailable network never hides the static Maestro.
+const mcCatalogReads=new Map(),mcPublicImageIds=new Map(),mcPublicImages=new Map();
+async function mcCatalogBooks(pub='',code=''){
+ const cfg=window.MI_COMICOTECA_CLOUD;
+ if(!cfg?.url||typeof MC_ACCOUNT_ID!=='string'||!MC_ACCOUNT_ID)return [];
+ const key=JSON.stringify([MC_ACCOUNT_ID,pub,code]),old=mcCatalogReads.get(key);
+ if(old?.until>Date.now())return old.promise;
+ const promise=(async()=>{
+  for(const storage of [localStorage,sessionStorage]){
+   const auth=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');
+   if(!auth?.access_token||auth.user?.id!==MC_ACCOUNT_ID)continue;
+   const rows=[];
+   let cursor_key='';
+   for(;;){
+    const res=await fetch(cfg.url+'/rest/v1/rpc/mc_master_catalog',{method:'POST',
+     headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},
+     body:JSON.stringify({pub,code,cursor_key}),signal:AbortSignal.timeout(6000)});
+    if(!res.ok)throw Error('Maestro HTTP '+res.status);
+    const page=await res.json();
+    if(!Array.isArray(page))throw Error('Catálogo no disponible');
+    rows.push(...page);
+    if((!pub&&!code)||page.length<500||!page.at(-1)?.id||page.at(-1).id===cursor_key)break;
+    cursor_key=page.at(-1).id;
+   }
+   for(const row of rows)if(row.coverUrl&&row.gcdId)mcPublicImageIds.set(row.coverUrl,row.gcdId);
+   return rows;
+  }
+  return [];
+ })().catch(()=>[]);
+ if(mcCatalogReads.size>32)mcCatalogReads.delete(mcCatalogReads.keys().next().value);
+ mcCatalogReads.set(key,{promise,until:Date.now()+60000});
+ return promise;
+}
+function mcMergeCatalog(rows,books){
+ const out=rows.slice(),ids=new Map(),codes=new Map(),keys=new Map();
+ const key=r=>[r.publisher,r.catalogHeader||r.series,r.issueNr??r.issue,r.volume,r.stage,r.startYear,r.edition].map(v=>mcSENorm(v??'')).join('|');
+ function remember(r,i){
+  if(r.id)ids.set(String(r.id),i);
+  if(r.isbn)codes.set(mcSECode(r.isbn),i);
+  const k=key(r);keys.set(k,keys.has(k)?-1:i);
+ }
+ out.forEach(remember);
+ for(const b of books){
+  let i=ids.get(b.id);
+  if(i==null&&b.isbn)i=codes.get(mcSECode(b.isbn));
+  if(i==null)i=keys.get(key(b));
+  if(i==null){remember(b,out.length);out.push(b);continue}
+  if(i<0)continue;
+  const r=out[i];
+  if((mcGcdId(r)&&b.gcdId&&mcGcdId(r)!==b.gcdId)||(r.isbn&&b.isbn&&mcSECode(r.isbn)!==mcSECode(b.isbn)))continue;
+  const next={...r};
+  for(const [k,v] of Object.entries(b))if(v&&!next[k]&&k!=='id')next[k]=v;
+  out[i]=next;
+ }
+ return out;
+}
+if(typeof document!=='undefined')document.addEventListener('error',async e=>{
+ const img=e.target,url=img?.src;
+ if(img?.tagName!=='IMG'||!mcPublicImageIds.has(url)||!img.closest?.('.unified-result,.mc-contrib-result,.scan-found'))return;
+ const blob=await mcPublicCoverBlob(url);
+ if(!blob||!img.isConnected||img.src!==url)return;
+ const tmp=URL.createObjectURL(blob);
+ const free=()=>URL.revokeObjectURL(tmp);
+ img.addEventListener('load',free,{once:true});img.addEventListener('error',free,{once:true});
+ img.style.display='';img.src=tmp;
+},true);
+async function mcPublicCoverBlob(url){
+ const id=mcPublicImageIds.get(url);
+ if(!id)return null;
+ if(mcPublicImages.has(url))return mcPublicImages.get(url);
+ try{
+  const data=await mcGcdRequest({id,image:'1'});
+  if(data.url!==url||!data.jpeg||data.jpeg.length>320000)return null;
+  const blob=new Blob([Uint8Array.from(atob(data.jpeg),c=>c.charCodeAt(0))],{type:'image/jpeg'});
+  if(mcPublicImages.size>=32)mcPublicImages.delete(mcPublicImages.keys().next().value);
+  mcPublicImages.set(url,blob);return blob;
+ }catch{return null}
+}
+function mcSourceNotice(errors){
+ const escape=v=>String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+ const html=[...new Set(errors)].map(msg=>{
+  const name=msg.split(' (')[0],end=mcProviderPause.get(name);
+  if(!end||end<=Date.now())return escape(msg);
+  return escape(name)+' · <span data-mc-until="'+end+'">En pausa</span>';
+ }).join(', ');
+ if(html.includes('data-mc-until')&&!mcSourceNotice.timer){
+  const tick=()=>{
+   let active=false;
+   for(const el of document.querySelectorAll?.('[data-mc-until]')||[]){
+    const s=Math.max(0,Math.ceil((Number(el.dataset.mcUntil)-Date.now())/1000));
+    el.textContent=s?'Reintentar en '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):'Ya puedes reintentar';
+    if(s)active=true;else el.removeAttribute('data-mc-until');
+   }
+   mcSourceNotice.timer=active?setTimeout(tick,1000):null;
+  };
+  mcSourceNotice.timer=setTimeout(tick,20);
+ }
+ return html;
+}
 async function mcSEStaticMaster(x,context={}){
   const idx=await mcSEMasterIndex(),over=await mcSEOverrides(),code=mcSECode(x.isbn||''),paths=[];
   if(code){const refs=(await mcSEIsbnIndex())[code]||[];for(const ref of refs)if(ref?.[0])paths.push(ref[0])}
   if(!paths.length&&x.publisher){for(const p of mcSEPublisherMeta(idx,x.publisher))paths.push(...(p.chunks||[]))}
-  const rows=paths.length?await mcSEChunks(paths):[];
+  const rows=mcMergeCatalog(paths.length?await mcSEChunks(paths):[],(x.publisher||code)?await mcCatalogBooks(x.publisher||'',code):[]);
   // Shared Maestro covers live outside the static publisher JSON. Resolve them
   // against the exact issue key, never against a series-level cover.
   let shared={};
@@ -194,7 +293,8 @@ async function mcSourceRead(source,key,read,persistent=false){
  }catch{}
  if(hit?.expires>now&&hit.value)return hit.value;
  if(mcPendingReads.has(cacheKey))return mcPendingReads.get(cacheKey);
- if(until>now)throw Object.assign(Error('HTTP 429'),{status:429});
+ // A throttled upstream must not block successful reads of the shared Maestro.
+ if(until>now&&!(source.startsWith('GCD')&&localStorage.getItem('mc-central-cache-v1')==='yes')){mcProviderPause.set(source,until);throw Object.assign(Error('HTTP 429'),{status:429})}
  const job=(async()=>{
   try{
    const value=await read();
@@ -215,7 +315,7 @@ async function mcSourceRead(source,key,read,persistent=false){
    return value;
   }catch(e){
    if(e?.status===429){
-    const delay=Math.max(60000,Number(e.retryAfter)*1000||300000);
+    const delay=Math.max(1000,Math.min(86400000,Number(e.retryAfter)*1000||Date.parse(e.retryAfter)-Date.now()||300000));
     const retry=Date.now()+delay;
     mcProviderPause.set(source,retry);
     try{localStorage.setItem(pauseKey,String(retry))}catch{}
@@ -373,7 +473,9 @@ async function mcTitleBooks(q,errors){
 }
 async function mcGcdCover(url){
  if(!/^https:\/\/files\d*\.comics\.org\/img\/gcd\/covers_by_id\/\d+\/w\d+\/\d+\.jpe?g$/i.test(url))return '';
- return mcLoadCover(url);
+ const loaded=await mcLoadCover(url);
+ if(loaded)return loaded;
+ return await mcPublicCoverBlob(url)?url:'';
 }
 async function mcLoadCover(url){
  if(typeof Image==='undefined')return '';
@@ -389,6 +491,7 @@ async function mcIssueCredits(id,errors){
  try{
    const d=await mcGcdRequest({id});
    if(d.id&&String(d.id)!==id)return {};
+   if(d.cover)mcPublicImageIds.set(d.cover,String(id));
    const stories=Array.isArray(d.story_set)?d.story_set:[],cover=s=>/^(cover|portada)$/i.test(s.type?.name||s.type||s.story_type||'');
    const field=k=>mcNames(stories.filter(s=>!s.type||/^(comic story|story|historieta|text story)$/i.test(s.type?.name||s.type)).map(s=>s[k]));
    return {cover:d.cover,roles:mcCredits({writer:field('script'),artist:field('pencils'),inker:field('inks'),colorist:field('colors'),translator:field('translator'),cover_artist:mcNames(stories.filter(cover).map(s=>s.pencils))},d)};
@@ -421,6 +524,7 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
      sources.push(b.source);
      for(const k of ['title','subtitle','publisher','pages','publicationDate','coverUrl',...Object.keys(mcRoles)])if(!d[k]&&b[k])d[k]=b[k];
    }
+   if(d.coverUrl&&mcGcdId(d))mcPublicImageIds.set(d.coverUrl,mcGcdId(d));
    if(!d.coverUrl&&!d.coverKey&&issue?.cover){
      d.coverUrl=await mcGcdCover(issue.cover);
      if(!d.coverUrl)errors.push('Imagen de GCD (no se pudo cargar)');
@@ -512,14 +616,15 @@ async function mcGcdRequest(query){
    const session=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');
    if(!session?.access_token||!MC_ACCOUNT_ID||session.user?.id!==MC_ACCOUNT_ID)continue;
    const params=new URLSearchParams(query).toString();
-   return mcSourceRead('GCD',MC_ACCOUNT_ID+':'+params,async()=>{
+   return mcSourceRead(query.image?'GCD imagen':'GCD',MC_ACCOUNT_ID+':'+params,async()=>{
    const response=await fetch(cfg.url+'/functions/v1/comic-credits?'+params,{
      headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token},
-     signal:AbortSignal.timeout(10000),credentials:'omit',redirect:'error'
+     signal:AbortSignal.timeout(19000),credentials:'omit',redirect:'error'
    });
+   if(response.headers?.get('X-Master-Cache'))try{localStorage.setItem('mc-central-cache-v1','yes')}catch{}
    if(!response.ok)throw Object.assign(Error('GCD '+response.status),{status:response.status,retryAfter:response.headers?.get('Retry-After')});
    return response.json();
-   },!!query.id);
+   },!!query.id&&!query.image);
  }
  throw Error('Sesión necesaria');
 }
