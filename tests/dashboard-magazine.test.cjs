@@ -16,3 +16,19 @@ test('Revista solo en Dashboard y cierre persistente por cuenta',async()=>{
  assert.doesNotMatch(await open('a').dashboard(),banner);
  assert.match(await open('b').dashboard(),banner);
 });
+test('La rotación se detiene al pausar, salir o cerrar el Dashboard',()=>{
+ let Spot,tick,delay,cleared=false;
+ const c={current:'dashboard',document:{addEventListener(){}},HTMLElement:class{},
+ customElements:{get(){},define(k,v){Spot=v}},queueMicrotask:fn=>fn(),
+ setInterval(fn,ms){tick=fn;delay=ms;return 1},clearInterval(){cleared=true}};
+ c.window=c;vm.runInNewContext(fs.readFileSync('dashboard-pbi.js','utf8'),c);
+ const spot=new Spot(),slot={},control={setAttribute(){}};
+ Object.assign(spot,{isConnected:true,matches:()=>false,querySelector:k=>k.includes('pause')?control:slot});
+ spot.connectedCallback();assert.equal(delay,120000);
+ tick();assert.match(slot.innerHTML,/data-promo-route="scanner"/);
+ control.onclick();tick();assert.match(slot.innerHTML,/scanner/);
+ control.onclick();c.current='amigos';tick();assert.match(slot.innerHTML,/scanner/);
+ c.current='dashboard';tick();assert.match(slot.innerHTML,/fliphtml5/);
+ spot.disconnectedCallback();assert.ok(cleared);
+ assert.doesNotMatch(c.PbiDashboard.friends?.toString()||'',/mc-spot/);
+});

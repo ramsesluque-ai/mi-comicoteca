@@ -1,0 +1,42 @@
+.mc-mag .mc-ad-mobile{display:none}
+.mc-mag{display:block;position:relative;overflow:hidden;border-radius:12px;container-type:inline-size}
+.mc-mag .mc-ad{box-sizing:border-box;display:flex;align-items:center;text-align:left;width:100%;height:106px;gap:clamp(12px,3cqw,38px);padding:0 62px 0 3%;border:1px solid #41897b;border-radius:12px;background:radial-gradient(ellipse at 42% 140%,#527935,transparent 65%),linear-gradient(112deg,#061611,#0b4638 60%,#051d19);color:white;cursor:pointer;text-decoration:none;overflow:hidden;font:600 16px/1.2 system-ui}
+.mc-mag .mc-ad-escaner{background:radial-gradient(ellipse at 75% 160%,#684ea7,transparent 67%),linear-gradient(110deg,#081b41,#173970);border-color:#5079c2}
+.mc-friend-cover,.mc-ad-revista .mc-ad-art{background:url('uym-amigos.webp') 19.84% 35.6% / 488% auto no-repeat;aspect-ratio:384/454;border-radius:6px;box-shadow:0 4px 14px #0007}
+.mc-ad-revista .mc-ad-art{width:96px;flex-shrink:0;transform:translateY(12px) rotate(-8deg);border:1px solid #fffa}
+.mc-ad-escaner .mc-ad-art{width:100px;height:76px;background:url('mi-comicteca-logo.svg') center/contain no-repeat;flex-shrink:0}
+.mc-mag .mc-ad-copy{display:grid;justify-items:start;gap:3px;min-width:0}
+.mc-ad-copy>span,.mc-ad-label{font:800 10px/1.4 system-ui;text-transform:uppercase;letter-spacing:1px;color:#ffe175}
+.mc-mag strong{font:800 clamp(18px,3.3cqw,29px)/1.08 system-ui;color:#fff;letter-spacing:-.6px}
+.mc-mag .mc-ad-revista strong{font:italic 700 clamp(19px,3.7cqw,34px)/1 Georgia,serif}
+.mc-mag i{color:#ffdc49}
+.mc-mag small{color:#e0f6ff;font:500 14px/1.3 system-ui}
+.mc-mag .mc-ad-action,.mc-friends .mc-ad-action{display:inline-block;margin-left:auto;white-space:nowrap;border-radius:8px;padding:11px 16px;background:linear-gradient(#ffe476,#f4b620);color:#151514;font:800 14px/1.3 system-ui;text-decoration:none}
+.mc-ad-tools{position:absolute;inset:0 3px 0 auto;display:grid;align-content:center}
+.mc-ad-tools button{cursor:pointer;background:transparent;color:white;font:500 26px/1 system-ui;border:none;border-radius:50%;width:44px;height:44px;padding:0}
+.mc-ad-tools [data-pause-spot]{font-size:15px}
+.mc-ad-tools button:hover{background:#ffffff24}
+.mc-mag :focus-visible{outline:3px solid #ffc943;outline-offset:-4px}
+.mc-mag .mc-ad:hover .mc-ad-action,.mc-friends .mc-ad-action:hover{filter:brightness(1.1)}
+.mc-friends{display:grid;grid-template-columns:2fr 1fr;gap:18px}
+.mc-friends .panel{padding:24px;line-height:1.55}
+.mc-friends article{display:flex;align-items:center;gap:24px}
+.mc-friend-cover{width:min(38%,230px);flex-shrink:0}
+.mc-friends h2{line-height:1.2;margin:8px 0}
+.mc-friends .mc-ad-label{background:#ffda50;padding:4px 8px;border-radius:5px;color:#171400}
+@media(max-width:1050px){.mc-friends{grid-template-columns:1fr}}
+@media(max-width:580px){.mc-friends article{flex-direction:column;align-items:start}.mc-friend-cover{width:155px}}
+@container(max-width:660px){
+ .mc-mag .mc-ad{gap:12px;padding:0 47px 0 12px}
+ .mc-mag .mc-ad-art{width:66px;transform:rotate(-6deg)}
+ .mc-mag .mc-ad-action{display:none}
+ .mc-mag small{font-size:12px}
+}
+@container(max-width:360px){.mc-mag .mc-ad-art{display:none}.mc-mag strong{font-size:17px}}
+@container(min-width:920px){
+ .mc-mag .mc-ad-revista{padding-right:245px;position:relative}
+ .mc-ad-revista::after{content:"";position:absolute;inset:0 49px 0 auto;width:166px;background:url('uym-dashboard.webp') 98.6% 30.15% / 1240px auto no-repeat;mask-image:linear-gradient(90deg,transparent,#000 25%,#000 85%,transparent);pointer-events:none}
+}
+@container(max-width:660px){
+ .mc-mag .mc-ad-mobile{display:block;color:#ffdc58;font:700 12px/1.2 system-ui}
+}

@@ -5,10 +5,15 @@
   const previousRender=window.render;
   window.render=render=async function(){
     /* Dashboard se resuelve de forma explícita antes de cualquier wrapper de Catálogo. */
+    if(current==='amigos'&&window.PbiDashboard?.friends){
+      document.querySelector('#view').innerHTML=window.PbiDashboard.friends();
+      setNav('amigos');
+      return;
+    }
     if(current==='dashboard'){
       const html=await window.dashboard();
       const view=document.querySelector('#view');
-      if(view)view.innerHTML=html;
+      if(view&&current==='dashboard')view.innerHTML=html;else return;
       try{setNav('dashboard')}catch{}
       return;
     }

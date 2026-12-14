@@ -1,43 +1,81 @@
 'use strict';
 (function(){
-  // La preferencia pertenece a esta cuenta y a este navegador.
-  let magazineClosed=false;
+  // Una campaña por entrada. El cierre anterior de la revista sigue vigente.
   const magazineKey=()=> 'mc:magazine:ucway:closed:'+(typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID||'guest');
+  const revista='https://fliphtml5.com/home/ucway';
+  const campaigns=[
+    {theme:'revista',link:revista,label:'Revista amiga',title:'Universos <i>y</i> Multiversos',description:'N.º 13 · Especial Doomsday',action:'Leer revista ↗'},
+    {theme:'escaner',route:'scanner',label:'Mi Comicteca',title:'¿Ya tienes ese cómic?',description:'Escanea el código de barras y consulta tu colección.',action:'Escanear'}
+  ];
+  let magazineClosed=false,position=0,paused=false;
+  const interval=120000;
+  function campaignHtml(item){
+    const tag=item.route?'button':'a';
+    const target=item.route?'type="button" data-promo-route="'+item.route+'"':'href="'+item.link+'" target="_blank" rel="noopener noreferrer"';
+    return `<${tag} class="mc-ad mc-ad-${item.theme}" ${target}>
+      <span class="mc-ad-art" aria-hidden="true"></span>
+      <span class="mc-ad-copy"><span>${item.label}</span><strong>${item.title}</strong><small>${item.description}</small><b class="mc-ad-mobile" aria-hidden="true">${item.action}</b></span>
+      <span class="mc-ad-action">${item.action}</span>
+    </${tag}>`;
+  }
   function magazineBanner(){
-    if(magazineClosed||typeof current==='undefined'||current!=='dashboard')return '';
+    if(magazineClosed||!campaigns.length||typeof current==='undefined'||current!=='dashboard')return '';
     try{if(localStorage.getItem(magazineKey())==='1')return ''}catch{}
-    return `<aside class="mc-mag" aria-label="Revista colaboradora">
-      <style>
-        .mc-mag{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border:1px solid #475585;border-radius:12px;background:radial-gradient(ellipse at 70% 150%,#543887,transparent 65%),linear-gradient(110deg,#0c203e,#18274b);color:white}
-        .mc-mag a{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;flex:1;min-width:0;color:#fff;text-decoration:none}
-        .mc-mag small{display:block;color:#9cdcff;font:700 10px/1.5 system-ui;letter-spacing:1.4px;text-transform:uppercase}
-        .mc-mag strong{font:800 italic clamp(16px,2vw,22px)/1.2 system-ui;letter-spacing:-.4px;color:#fff}
-        .mc-mag .mc-read{margin-left:auto;font:700 14px/1.4 system-ui;color:#ffe488}
-        .mc-mag a:hover .mc-read{text-decoration:underline}
-        .mc-mag button{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:1px solid #ffffff50;border-radius:50%;background:#10204a;color:white;font:26px/1 system-ui;cursor:pointer}
-        .mc-mag button:hover{background:#374886}
-        .mc-mag :focus-visible{outline:3px solid #ffd970;outline-offset:2px}
-        @media(max-width:680px){.mc-mag svg{display:none}.mc-mag .mc-read{margin-left:0}.mc-mag a{flex-direction:column;align-items:flex-start}}
-      </style>
-      <a href="https://fliphtml5.com/home/ucway" target="_blank" rel="noopener noreferrer">
-        <svg width="66" height="48" viewBox="0 0 66 48" aria-hidden="true">
-          <circle cx="32" cy="24" r="18" fill="#9584ff"/><path d="M17 33Q34 34 49 14A18 18 0 0 1 17 33" fill="#5460d3"/>
-          <ellipse cx="32" cy="24" rx="32" ry="6" transform="rotate(-24 32 24)" stroke="#ffdc72" stroke-width="3" fill="none"/>
-          <path fill="#fff" d="M8 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zm49 27 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/>
-        </svg>
-        <span><small>Revista colaboradora</small><strong>Universos y Multiversos</strong></span>
-        <span class="mc-read">Ver revista ↗</span>
-      </a>
-      <button type="button" aria-label="Cerrar banner de la revista" title="Cerrar banner" data-close-magazine>×</button>
-    </aside>`;
+    return `<mc-spot class="mc-mag" role="region" aria-label="Destacados de Mi Comicteca">
+      <div class="mc-ad-slot">${campaignHtml(campaigns[position])}</div>
+      <div class="mc-ad-tools"><button type="button" aria-label="Cerrar todos los anuncios" title="Cerrar anuncios" data-close-magazine>×</button>
+      ${campaigns.length>1?'<button type="button" data-pause-spot></button>':''}</div>
+    </mc-spot>`;
+  }
+  if(window.customElements&&!customElements.get('mc-spot')){
+    customElements.define('mc-spot',class extends HTMLElement{
+      connectedCallback(){
+        // El parser puede conectar el elemento antes de crear sus hijos.
+        queueMicrotask(()=>{
+          if(!this.isConnected||this.timer||campaigns.length<2)return;
+          const control=this.querySelector('[data-pause-spot]');
+          if(!control)return;
+          const update=()=>{
+            control.textContent=paused?'▶':'Ⅱ';
+            control.title=paused?'Reanudar rotación':'Pausar rotación';
+            control.setAttribute('aria-label',control.title);
+          };
+          control.onclick=()=>{paused=!paused;update()};
+          update();
+          this.timer=setInterval(()=>{
+            if(paused||document.hidden||current!=='dashboard'||this.matches(':hover,:focus-within'))return;
+            position=(position+1)%campaigns.length;
+            this.querySelector('.mc-ad-slot').innerHTML=campaignHtml(campaigns[position]);
+          },interval);
+        });
+      }
+      disconnectedCallback(){clearInterval(this.timer);this.timer=null}
+    });
   }
   document.addEventListener('click',event=>{
     const banner=event.target.closest?.('[data-close-magazine]')?.closest('.mc-mag');
-    if(!banner)return;
+    if(!banner){
+      const target=event.target.closest?.('.mc-mag [data-promo-route]');
+      if(target)document.querySelector('.nav [data-v="'+target.dataset.promoRoute+'"]')?.click();
+      return;
+    }
     magazineClosed=true;
     try{localStorage.setItem(magazineKey(),'1')}catch{}
     banner.remove();
   });
+  function friends(){
+    return head('Amigos de Mi Comicteca','Revistas y proyectos que comparten nuestra pasión por el cómic.')+`
+      <div class="mc-friends">
+        <article class="panel"><div class="mc-friend-cover" role="img" aria-label="Universos y Multiversos, edición de diciembre"></div>
+        <div><b class="mc-ad-label">Revista amiga</b><h2>Universos y Multiversos</h2>
+        <p>Revista digital de cómics, cine, series y videojuegos.</p>
+        <p><strong>N.º 13 · Diciembre</strong><br>Especial Doomsday</p>
+        <a class="mc-ad-action" href="${revista}" target="_blank" rel="noopener noreferrer">Leer la revista ↗</a></div></article>
+        <section class="panel"><h2>¿Quieres colaborar?</h2>
+        <p>Si tienes una tienda de cómics, una revista, un canal o un pódcast, cuéntanos qué haces y cómo podemos colaborar.</p>
+        <a class="btn" href="mailto:contacto@micomicteca.es?subject=Colaboraci%C3%B3n%20con%20Mi%20Comicteca">Quiero colaborar</a></section>
+      </div>`;
+  }
   let drill=null,statsScope='collection';
   const scopeOptions=[['collection','En colección'],['wishlist','Wishlist'],['all','Todos']];
   function scopeRows(rows,scope=statsScope){return scope==='all'?rows:rows.filter(x=>x.status===(scope==='wishlist'?'On Wish List':'In Collection'));}
@@ -179,7 +217,7 @@
   async function goto(v,status){await route(v);if(status&&v==='catalog'){filters.status=status;await render();}}
   async function filter(kind,value){const v=decodeURIComponent(value);if(['publisher','character','universe','author','decade'].includes(kind)){drill={kind,value:v};if(typeof render==='function')await render();return;}current='catalog';page=1;filters={status:'In Collection'};if(kind==='author')filters.q=v;else if(kind==='decade')filters.q=v.split('–')[0];setNav('catalog');await render();}
   async function openCollection(encoded){const key=decodeURIComponent(encoded);current='series';page=1;setNav('series');await render();if(typeof openSeries==='function')return openSeries(encodeURIComponent(key));if(typeof window.openCollection==='function' && window.openCollection!==window.PbiDashboard.openCollection)return window.openCollection(encodeURIComponent(key));}
-  window.PbiDashboard={view,goto,filter,openCollection,clearDrill,setScope};
+  window.PbiDashboard={view,friends,goto,filter,openCollection,clearDrill,setScope};
   window.dashboard=view;
 
   // app1/app5 can start their initial asynchronous render before this module loads.
