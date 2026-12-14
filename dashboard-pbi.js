@@ -1,5 +1,43 @@
 'use strict';
 (function(){
+  // La preferencia pertenece a esta cuenta y a este navegador.
+  let magazineClosed=false;
+  const magazineKey=()=> 'mc:magazine:ucway:closed:'+(typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID||'guest');
+  function magazineBanner(){
+    if(magazineClosed||typeof current==='undefined'||current!=='dashboard')return '';
+    try{if(localStorage.getItem(magazineKey())==='1')return ''}catch{}
+    return `<aside class="mc-mag" aria-label="Revista colaboradora">
+      <style>
+        .mc-mag{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border:1px solid #475585;border-radius:12px;background:radial-gradient(ellipse at 70% 150%,#543887,transparent 65%),linear-gradient(110deg,#0c203e,#18274b);color:white}
+        .mc-mag a{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;flex:1;min-width:0;color:#fff;text-decoration:none}
+        .mc-mag small{display:block;color:#9cdcff;font:700 10px/1.5 system-ui;letter-spacing:1.4px;text-transform:uppercase}
+        .mc-mag strong{font:800 italic clamp(16px,2vw,22px)/1.2 system-ui;letter-spacing:-.4px;color:#fff}
+        .mc-mag .mc-read{margin-left:auto;font:700 14px/1.4 system-ui;color:#ffe488}
+        .mc-mag a:hover .mc-read{text-decoration:underline}
+        .mc-mag button{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;padding:0;border:1px solid #ffffff50;border-radius:50%;background:#10204a;color:white;font:26px/1 system-ui;cursor:pointer}
+        .mc-mag button:hover{background:#374886}
+        .mc-mag :focus-visible{outline:3px solid #ffd970;outline-offset:2px}
+        @media(max-width:680px){.mc-mag svg{display:none}.mc-mag .mc-read{margin-left:0}.mc-mag a{flex-direction:column;align-items:flex-start}}
+      </style>
+      <a href="https://fliphtml5.com/home/ucway" target="_blank" rel="noopener noreferrer">
+        <svg width="66" height="48" viewBox="0 0 66 48" aria-hidden="true">
+          <circle cx="32" cy="24" r="18" fill="#9584ff"/><path d="M17 33Q34 34 49 14A18 18 0 0 1 17 33" fill="#5460d3"/>
+          <ellipse cx="32" cy="24" rx="32" ry="6" transform="rotate(-24 32 24)" stroke="#ffdc72" stroke-width="3" fill="none"/>
+          <path fill="#fff" d="M8 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2zm49 27 2 4 4 2-4 2-2 4-2-4-4-2 4-2z"/>
+        </svg>
+        <span><small>Revista colaboradora</small><strong>Universos y Multiversos</strong></span>
+        <span class="mc-read">Ver revista ↗</span>
+      </a>
+      <button type="button" aria-label="Cerrar banner de la revista" title="Cerrar banner" data-close-magazine>×</button>
+    </aside>`;
+  }
+  document.addEventListener('click',event=>{
+    const banner=event.target.closest?.('[data-close-magazine]')?.closest('.mc-mag');
+    if(!banner)return;
+    magazineClosed=true;
+    try{localStorage.setItem(magazineKey(),'1')}catch{}
+    banner.remove();
+  });
   let drill=null,statsScope='collection';
   const scopeOptions=[['collection','En colección'],['wishlist','Wishlist'],['all','Todos']];
   function scopeRows(rows,scope=statsScope){return scope==='all'?rows:rows.filter(x=>x.status===(scope==='wishlist'?'On Wish List':'In Collection'));}
@@ -122,6 +160,7 @@
         <div><span>Valor estimado</span><b>${money(estimated)}</b><small>Valor registrado</small></div>
         <button onclick="PbiDashboard.goto('purchases')"><span>Compras del mes</span><b>${fmt(monthPurchases.length)}</b><small>${money(monthSpend)} este mes</small></button>
       </div>
+      ${magazineBanner()}
       <div class="pbi-stats-scope"><div><b>Estadísticas del catálogo</b><small>${fmt(scoped.length)} fichas · ${scopeOptions.find(([id])=>id===statsScope)[1]}</small></div><div class="pbi-scope-buttons" role="group" aria-label="Ámbito de las estadísticas">${scopeOptions.map(([id,label])=>`<button type="button" class="btn sm ${statsScope===id?'primary':''}" aria-pressed="${statsScope===id}" onclick="PbiDashboard.setScope('${id}')">${label}</button>`).join('')}</div></div>
       ${drillPanel(scoped)}
       <div class="pbi-grid pbi-grid-3">
