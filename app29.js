@@ -23,7 +23,7 @@
   const fmtBytes=n=>{n=Number(n||0);if(!n)return'0 MB';return(n/1024/1024).toLocaleString('es-ES',{maximumFractionDigits:1})+' MB'};
 
   async function enhanceCoverToolbar(){
-    const toolbar=document.querySelector('#mcCoverControls .toolbar');
+    const toolbar=document.querySelector('#mcCoverControls #mcSearchDetails');
     if(!toolbar||toolbar.querySelector('[data-cover-local-info]'))return;
     const info=await (window.CoverVault.storageInfo?.()||{});
     const local=document.createElement('span');local.className='small muted';local.dataset.coverLocalInfo='1';

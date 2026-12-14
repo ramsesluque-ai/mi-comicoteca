@@ -8,8 +8,8 @@ function setup(count,lookup){
   putStore:async(k,v)=>{assert.equal(k,'settings');settings.set(v.key,v)},delStore:async(_,k)=>settings.delete(k),
   allStore:async()=>rows,mcLookupEdition:lookup,mcSEIssue:String,mcStrictCoverMatch:()=>true};
  c.window=c;vm.createContext(c);vm.runInContext(fs.readFileSync('app24.js','utf8'),c);
- c.renderCovers=async()=>{};
- return {api:c.AutoCover,progress,selected,settings,saved,c};
+ const render=c.renderCovers;c.renderCovers=async()=>{};
+ return {render,api:c.AutoCover,progress,selected,settings,saved,c};
 }
 const limited=()=>({errors:Object.assign(['GCD (límite de consultas, pausa temporal)'],{limited:new Set(['GCD'])}),enriched:[]});
 const hit=()=>({errors:[],enriched:[{score:9500,data:{coverUrl:'https://example.invalid/cover.jpg'}}]});
@@ -97,4 +97,20 @@ test('un fallo del servidor mantiene el reintento local',async()=>{
  await api.selectFiltered();await api.runSelected();
  const flag=settings.get('mc-cover-review-v1:comic:1');
  assert.equal(flag.state,'retry');assert.notEqual(flag.reason,'Servidor');
+});
+test('Portadas muestra un único aviso y oculta los detalles técnicos del lote',async()=>{
+ for(const accepted of [[],['1'],['1','2']]){
+  const {render,api,c}=setup(2,async()=>limited());
+  login(c,async()=>({ok:true,json:async()=>accepted}));
+  const controls={},body={};
+  c.document.getElementById=id=>({mcCoverControls:controls,coversbody:body})[id];
+  c.img=()=>'';c.mcProviderPause=new Map();c.mcSourceNotice=()=> 'Reintentar en 57:23';
+  await api.selectFiltered();await api.runSelected();await render(false);
+  const [main,details]=controls.innerHTML.split('<details');
+  assert.equal((main.match(/role="status"/g)||[]).length,1);
+  assert.doesNotMatch(main,/Último lote|Reintentar en|Pendientes de reintento|Buscar en segundo plano/);
+  assert.match(details,/^ id="mcSearchDetails"\s*>/);
+  assert.match(details,/Buscar en segundo plano/);
+  assert.equal(main.includes('Puedes cerrar'),accepted.length===2);
+ }
 });
