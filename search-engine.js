@@ -149,11 +149,42 @@ function mcSourceNotice(errors){
  }
  return html;
 }
+// One authenticated read for the selected edition IDs, independent of upstream quota.
+// If preflight fails the ordinary per-edition path still works.
+async function mcBatchCache(rows){
+ const cfg=window.MI_COMICOTECA_CLOUD;
+ if(!cfg?.url||typeof MC_ACCOUNT_ID!=='string'||!MC_ACCOUNT_ID)return null;
+ const uid=MC_ACCOUNT_ID,ids=[...new Set(rows.map(mcGcdId).filter(Boolean))].slice(0,250);
+ try{
+  for(const storage of [localStorage,sessionStorage]){
+   const auth=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');
+   if(!auth?.access_token||auth.user?.id!==uid)continue;
+   const res=await fetch(cfg.url+'/rest/v1/rpc/mc_master_batch_cache',{
+    method:'POST',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},
+    body:JSON.stringify({issue_ids:ids}),signal:AbortSignal.timeout(8000)
+   });
+   if(!res.ok)return null;
+   const data=await res.json();
+   if(!data?.hits||uid!==MC_ACCOUNT_ID)return null;
+   const until=Date.now()+Math.max(0,Math.min(86400000,Number(data.wait_ms)||0));
+   mcProviderPause.set('GCD',until);
+   const hits=new Map();
+   for(const id of ids){
+    const value=data.hits[id];
+    if(value&&String(value.id)===id)hits.set(id,value);
+   }
+   return {uid,hits,checked:new Set(ids)};
+  }
+ }catch{}
+ return null;
+}
 async function mcSEStaticMaster(x,context={}){
   const idx=await mcSEMasterIndex(),over=await mcSEOverrides(),code=mcSECode(x.isbn||''),paths=[];
   if(code){const refs=(await mcSEIsbnIndex())[code]||[];for(const ref of refs)if(ref?.[0])paths.push(ref[0])}
   if(!paths.length&&x.publisher){for(const p of mcSEPublisherMeta(idx,x.publisher))paths.push(...(p.chunks||[]))}
-  const rows=mcMergeCatalog(paths.length?await mcSEChunks(paths):[],(x.publisher||code)?await mcCatalogBooks(x.publisher||'',code):[]);
+  const groupKey=JSON.stringify([paths,x.publisher||'',code]);
+  const prior=context.publisherBatch?.key===groupKey?context.publisherBatch:null;
+  const rows=prior?.rows||mcMergeCatalog(paths.length?await mcSEChunks(paths):[],(x.publisher||code)?await mcCatalogBooks(x.publisher||'',code):[]);
   // Shared Maestro covers live outside the static publisher JSON. Resolve them
   // against the exact issue key, never against a series-level cover.
   let shared={};
@@ -162,9 +193,29 @@ async function mcSEStaticMaster(x,context={}){
   }
   // Use the same issue-level enrichment as the visible Maestro issue viewer.
   // The previous search ignored verified records and shared covers keyed after enrichment.
-  let enriched=rows;
-  if(typeof mcMasterEnrichRows==='function'){
+  let enriched=prior?.enriched||rows;
+  if(!prior&&typeof mcMasterEnrichRows==='function'){
     try{enriched=await mcMasterEnrichRows(rows)||rows}catch(err){console.warn('[Ficha] Enriquecimiento Maestro no disponible',err)}
+  }
+  if(context.batchRows&&!prior){
+    context.publisherBatch={key:groupKey,rows,enriched};
+    // Imported records may lack a GCD id. Resolve public IDs locally in
+    // series groups and fetch those in bulk, never one blocked request per row.
+    const cache=context.gcdCache;
+    if(cache&&cache.uid===MC_ACCOUNT_ID){
+      const title=mcTitleKey(x.catalogHeader||x.series||'');
+      const wanted=new Set(context.batchRows.filter(r=>mcTitleKey(r.catalogHeader||r.series||'')===title)
+        .map(r=>mcSEIssue(r.issueNr??r.issue)));
+      const more=enriched.filter(r=>!cache.checked.has(mcGcdId(r))&&mcGcdId(r)&&
+        wanted.has(mcSEIssue(r.issueNr??r.issue))&&mcTitleKey(r.catalogHeader||r.series||'')===title);
+      if(more.length){
+        const extra=await mcBatchCache(more);
+        if(extra&&extra.uid===cache.uid){
+          for(const id of extra.checked)cache.checked.add(id);
+          for(const [id,d] of extra.hits)cache.hits.set(id,d);
+        }
+      }
+    }
   }
   const out=[];
   for(let i=0;i<rows.length;i++){
@@ -287,18 +338,22 @@ function mcSourceFailure(name,e,errors){
   status?'HTTP '+status:e?.message==='Sesión necesaria'?'inicia sesión':'conexión no disponible';
  return name+' ('+why+')';
 }
-async function mcSourceRead(source,key,read,persistent=false){
+async function mcSourceRead(source,key,read,persistent=false,checked=false){
  const now=Date.now(),pauseKey='mc-source-pause:'+source;
  const cacheKey='mc-edition-v1:'+source+':'+key;
  let hit=mcBookCache.get(cacheKey),until=mcProviderPause.get(source)||0;
  try{
   if(!hit&&persistent)hit=JSON.parse(localStorage.getItem(cacheKey)||'null');
-  until=Math.max(until,Number(localStorage.getItem(pauseKey))||0);
+  if(!checked)until=Math.max(until,Number(localStorage.getItem(pauseKey))||0);
  }catch{}
  if(hit?.expires>now&&hit.value)return hit.value;
  if(mcPendingReads.has(cacheKey))return mcPendingReads.get(cacheKey);
  // A throttled upstream must not block successful reads of the shared Maestro.
- if(until>now&&!(source.startsWith('GCD')&&localStorage.getItem('mc-central-cache-v1')==='yes')){mcProviderPause.set(source,until);throw Object.assign(Error('HTTP 429'),{status:429})}
+ if((checked||source==='GCD imagen')&&until>now&&until-now<=3100){
+   await new Promise(resolve=>setTimeout(resolve,until-now+50));
+   if(mcPendingReads.has(cacheKey))return mcPendingReads.get(cacheKey);
+ }
+ if(until>Date.now()&&(checked||!(source.startsWith('GCD')&&localStorage.getItem('mc-central-cache-v1')==='yes'))){mcProviderPause.set(source,until);throw Object.assign(Error('HTTP 429'),{status:429})}
  const job=(async()=>{
   try{
    const value=await read();
@@ -491,9 +546,9 @@ async function mcLoadCover(url){
    img.src=url;
  });
 }
-async function mcIssueCredits(id,errors){
+async function mcIssueCredits(id,errors,cache){
  try{
-   const d=await mcGcdRequest({id});
+   const d=await mcGcdRequest({id},cache);
    if(d.id&&String(d.id)!==id)return {};
    if(d.cover)mcPublicImageIds.set(d.cover,String(id));
    const stories=Array.isArray(d.story_set)?d.story_set:[],cover=s=>/^(cover|portada)$/i.test(s.type?.name||s.type||s.story_type||'');
@@ -507,7 +562,7 @@ async function mcIssueCredits(id,errors){
  }
 }
 // Only pass public edition identifiers to remote catalogues. Never mutate stored rows.
-async function mcEnrichEditions(x,list,errors,{batch=false}={}){
+async function mcEnrichEditions(x,list,errors,{batch=false,cache=null}={}){
  const isbn=mcBookCode(x);
  list=list.map(c=>mcReviewedEdition(c));
  const pending=list.filter(c=>!c.reviewed);
@@ -517,7 +572,7 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
  const discover=!batch&&!isbn&&!String(x.isbn||x.barcode||'').trim()&&q&&
    (!list.length||pending.some(c=>!mcBookCode(c.data)&&(!c.data.coverUrl||!c.data.writer||!c.data.artist)));
  const suggestions=discover?mcTitleBooks(q,errors):Promise.resolve([]);
- await Promise.all([...ids.map(async id=>issues[id]=await mcIssueCredits(id,errors)),
+ await Promise.all([...ids.map(async id=>issues[id]=await mcIssueCredits(id,errors,cache)),
    ...codes.map(async code=>books[code]=await mcBookSources(code,errors))]);
  const out=await Promise.all(list.map(async c=>{
    const d={...c.data},issue=issues[mcGcdId(d)],roles=issue?.roles,sources=[c.source];
@@ -590,13 +645,13 @@ async function mcEnrichEditions(x,list,errors,{batch=false}={}){
 }
 
 // When there is no edition identifier, keep series matches separate for review.
-async function mcGcdByNumber(x,errors){
+async function mcGcdByNumber(x,errors,cache){
  const series=String(x.catalogHeader||x.series||'').trim(),n=mcSEIssue(x.issueNr??x.issue);
  if(!series||!n||x.isbn||!x.publisher)return [];
  try{
    const term=/^[\p{L}\p{N}][\p{L}\p{N} .,:¡!¿?&'()–-]{0,119}$/u.test(series)?series:mcPlainSeries(series);
    if(!term||term.length>120||!/^\d{1,6}[a-z]?$/i.test(n))return [];
-   const j=await mcGcdRequest({series:term,issue:n});
+   const j=await mcGcdRequest({series:term,issue:n},cache);
    const out=[];
    for(const d of (Array.isArray(j)?j:j.results||[]).slice(0,20)){
      const name=d.series_name?.replace(/\s*\(\d{4} series\)$/i,'')||d.series?.name,pub=d.indicia_publisher?.name||d.publisher?.name||d.indicia_publisher;
@@ -613,22 +668,30 @@ async function mcGcdByNumber(x,errors){
  }catch(e){errors.push(mcSourceFailure('GCD',e,errors));return []}
 }
 
-async function mcGcdRequest(query){
+async function mcGcdRequest(query,cache=null){
  const cfg=window.MI_COMICOTECA_CLOUD;
  if(cfg?.url!=='https://uihlavjgdqavhmpilimq.supabase.co')throw Error('Configuración no disponible');
  for(const storage of [localStorage,sessionStorage]){
    const session=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');
    if(!session?.access_token||!MC_ACCOUNT_ID||session.user?.id!==MC_ACCOUNT_ID)continue;
+   const batch=cache&&cache.uid===MC_ACCOUNT_ID&&!query.image;
+   if(batch&&cache.hits.has(query.id))return cache.hits.get(query.id);
+   const checked=!!(batch&&query.id&&cache.checked.has(query.id));
    const params=new URLSearchParams(query).toString();
    return mcSourceRead(query.image?'GCD imagen':'GCD',MC_ACCOUNT_ID+':'+params,async()=>{
+   const start=Date.now();
    const response=await fetch(cfg.url+'/functions/v1/comic-credits?'+params,{
      headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+session.access_token},
      signal:AbortSignal.timeout(19000),credentials:'omit',redirect:'error'
    });
+   if(response.headers?.get('X-Master-Cache')==='fresh'){
+     const provider=query.image?'GCD imagen':'GCD';
+     mcProviderPause.set(provider,Math.max(mcProviderPause.get(provider)||0,start+3100));
+   }
    if(response.headers?.get('X-Master-Cache'))try{localStorage.setItem('mc-central-cache-v1','yes')}catch{}
    if(!response.ok)throw Object.assign(Error('GCD '+response.status),{status:response.status,retryAfter:response.headers?.get('Retry-After')});
    return response.json();
-   },!!query.id&&!query.image);
+   },!!query.id&&!query.image,checked);
  }
  throw Error('Sesión necesaria');
 }

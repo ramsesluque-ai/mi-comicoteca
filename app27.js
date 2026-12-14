@@ -171,9 +171,9 @@
       // Sin coincidencia por edición: mostrar solo datos verificables, sin portada ajena.
       if(!list.length)list=rows.length?rows:base;
       if(!mcBookCode(x)&&!list.some(c=>mcGcdId(c.data)||mcBookCode(c.data))){
-        list=[...list,...await mcGcdByNumber(x,errors)];
+        list=[...list,...await mcGcdByNumber(x,errors,context.gcdCache)];
       }
-      const enriched=await mcEnrichEditions(x,list||[],errors);
+      const enriched=await mcEnrichEditions(x,list||[],errors,{cache:context.gcdCache});
       if(!active())return;
       return {zero,enriched,errors};
   };

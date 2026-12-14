@@ -69,7 +69,7 @@
   function flagCard(x,id){
     const flag=flags.get(String(x.id));
     if(!flag)return '';
-    return '<div class="small" style="margin:8px 0"><b>'+labels[flag.state]+'</b><br>'+(flag.reason==='image'?'Se localizaron datos, pero falta la portada':reasons[flag.state])+'</div>'+
+    return '<div class="small" style="margin:8px 0"><b>'+labels[flag.state]+'</b><br>'+(flag.reason==='image'?'Se localizaron datos, pero falta la portada':flag.state==='retry'&&flag.reason?escOpt(flag.reason)+' en pausa':reasons[flag.state])+'</div>'+
       (flag.options?.length&&flag.identity===identity(x)?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.find('${id}',true)">Ver coincidencias guardadas</button>`:'')+
       '<button class="btn sm" '+(running?'disabled':'')+' onclick="AutoCover.resolve(\''+id+'\')">Marcar como revisada</button>';
   }
@@ -114,7 +114,7 @@
   function values(rows,field){return [...new Set(rows.map(x=>val(x,field)).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'es',{numeric:true,sensitivity:'base'}))}
   function selectHtml(id,label,vals,current){return `<select id="${id}" ${running?'disabled':''} onchange="AutoCover.setFilter('${id}',this.value)"><option value="">${label}</option>${vals.map(v=>`<option value="${escOpt(v)}" ${String(current)===String(v)?'selected':''}>${escOpt(v)}</option>`).join('')}</select>`}
   function locked(){if(!running)return false;toast('Detén primero el lote de portadas');return true}
-  function clearSelected(){selected.clear();updateSelectedCount()}
+  function clearSelected(){cancelResume();selected.clear();updateSelectedCount()}
 
   // Match the exact, published Maestro issue rather than the legacy search score.
   // The three legacy Batman Novaro identities are already grouped as 1954 by
@@ -144,7 +144,30 @@
     return matches.size===1?[...matches.values()][0]:null;
   }
   window.mcNovaroApprovedBatchCandidate=novaroApprovedCandidate;
-  let batchContext={};
+  let batchContext={},resume=null;
+  function cancelResume(){
+    if(resume){clearTimeout(resume.timer);resume=null}
+  }
+  function planResume(owner,waiting){
+    if(!waiting.size||stopRequested||account()!==owner)return;
+    const run=latestRun;
+    const wake=()=>{
+      if(!resume||resume.run!==run)return;
+      if(running||owner!==account()||run!==latestRun||!document.getElementById('mcCoverRun')){
+        cancelResume();return;
+      }
+      const now=Date.now();
+      const ready=new Map([...waiting].filter(([id,v])=>v.until<=now&&selected.has(id)&&flags.get(id)?.state==='retry'));
+      if(ready.size){
+        cancelResume();
+        window.AutoCover.runSelected(ready).catch(()=>toast('No se pudo reanudar. Se conserva la selección.'));
+      }else cancelResume();
+    };
+    // One automatic second pass, only on the same open screen and only
+    // for the original selection. Nothing is scheduled outside this tab.
+    const at=Math.max(Date.now()+1500,...[...waiting.values()].map(v=>v.until+500));
+    resume={run,at,timer:setTimeout(wake,at-Date.now())};
+  }
 
   const covered=x=>!!(x.coverKey||x.coverUrl||x.cover_url||x.coverSourceUrl||x.coverSha256);
   const account=()=>typeof DBN==='string'?DBN:'';
@@ -254,7 +277,7 @@
     if(linked)Object.assign(update.next,{coverUrl:links[0],coverSourceUrl:links[0],
       coverUrls:links,coverRemotePending:true,coverSyncPending:false});
     if(update.changed||linked)await putStore('comics',update.next);
-    return {cover:false,linked,changed:update.changed,failed:failed&&!linked&&!covered(latest)};
+    return {cover:false,linked,record:update.next,changed:update.changed,failed:failed&&!linked&&!covered(latest)};
   }
 
   let pending=null;
@@ -341,22 +364,28 @@
       <span id="mcSelectedCount" class="small muted">${selected.size.toLocaleString('es-ES')} seleccionadas</span>
       <button class="btn primary" ${running||!selected.size?'disabled':''} id="mcCoverRun" onclick="AutoCover.runSelected()">Completar portadas y datos</button>
       ${running?'<button class="btn" onclick="AutoCover.stop()">Detener</button>':''}
+      ${resume?'<button class="btn" onclick="AutoCover.cancelRetry()">Cancelar reintento automático</button><span class="small">Un reintento a las '+new Date(resume.at).toLocaleTimeString('es-ES')+' si mantienes Portadas abierto</span>':''}
       <span id="mcAutoCoverProgress" role="status" class="small muted">${escOpt(lastProgress)}</span>${lastProgress?batchButtons(scoped)+batchPause(scoped):''}
     </div>`;
     document.getElementById('coversbody').innerHTML=`<div class="cover-manager-grid">${slice.map(x=>{const id=encId(x.id),checked=selected.has(String(x.id)),disabled=running;return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px"><input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)"></label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div>${flagCard(x,id)}<div class="cover-actions"><button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">${covered(x)?'Buscar datos':'Buscar portada y datos'}</button>${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button></div></div></article>`}).join('')||'<div class="empty">No hay fichas con estos filtros.</div>'}</div><div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
     CoverVault?.hydrate?.();updateSelectedCount();
   };
 
-  async function runSelected(){
+  async function runSelected(retryOnly=null){
     if(running)return toast('Ya hay un proceso de portadas en marcha');
     if(!selected.size)return toast('Selecciona primero las fichas que quieras completar');
     if(!window.CoverVault?.attach)return toast('No se pudo iniciar el gestor de portadas');
-    const owner=account(),all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&matches(x,f.coverState));
+    cancelResume();
+    const waiting=new Map();
+    const owner=account(),all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&matches(x,f.coverState)&&(!retryOnly||(!covered(x)&&retryOnly.get(String(x.id))?.identity===identity(x))));
     if(running||owner!==account())return;
+    if(retryOnly&&!targets.length){await renderCovers();return}
     if(!targets.length){clearSelected();await renderCovers();return toast('No quedan fichas seleccionadas con estos filtros')}
     const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,linked:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;lastProgress='';batchContext={};onlyRun=false;latestRun=uuid('cover-run');
     try{
       await renderCovers();paint(s);
+      batchContext.batchRows=batch;
+      if(typeof mcBatchCache==='function')batchContext.gcdCache=await mcBatchCache(batch);
       for(const x of batch){
         if(stopRequested)break;
         if(account()!==owner){stopRequested=true;break}
@@ -379,7 +408,14 @@
             }
           }
           const limited=result?.errors?.limited?.size>0||result?.errors?.some(reason=>String(reason).includes('(límite de consultas'));
-          const defer=async()=>{s.retry++;await mark(x,'retry',latestRun)};
+          const defer=async(row=x)=>{
+            const sources=[...(result.errors.limited||[])];
+            const provider=sources.includes('GCD')?'GCD':sources[0];
+            const until=typeof mcProviderPause==='undefined'?0:mcProviderPause.get(provider);
+            if(!retryOnly&&until&&until-Date.now()>3100&&!covered(row))
+              waiting.set(String(x.id),{until,identity:identity(row)});
+            s.retry++;await mark(x,'retry',latestRun,provider||'');
+          };
           if(!candidate){
             if(limited&&!result?.manual&&!result?.enriched?.some(c=>c.data?.coverUrl))await defer();
             else if(result?.manual||result?.enriched?.length){s.skipped++;await mark(x,'review',latestRun,'',result.enriched)}
@@ -393,7 +429,7 @@
             if(r.linked){s.linked++;await mark(x,'')}
             else if(r.failed){s.errors++;await mark(x,'error',latestRun)}
             else if(!r.cover&&!covered(x)&&!candidate.data.coverUrl){
-              if(limited)await defer();
+              if(limited)await defer(r.record||x);
               else if(result.errors?.length){s.errors++;await mark(x,'error',latestRun)}
               else{s.none++;await mark(x,'none',latestRun,'image')}
             }else await mark(x,'');
@@ -408,6 +444,7 @@
       }
       if(account()!==owner)return;
       window.CloudSync?.schedule?.();
+      planResume(owner,waiting);
       const remain=selected.size;lastProgress=`Último lote · ${progressText(s,true)}${remain?` · quedan ${remain.toLocaleString('es-ES')} seleccionadas`:''}`;
       try{await putStore('settings',{key:prefix+'last',run:latestRun,text:'Último lote · '+progressText(s,true)})}catch{storageWarning=true}
       toast(stopRequested?'Proceso detenido':`${s.saved} portadas copiadas · ${s.linked} enlazadas · ${s.updated} fichas con datos nuevos · ${s.skipped} para revisar · ${s.retry} para reintentar`);
@@ -442,5 +479,5 @@
   async function upload(id,file){if(locked()||!file)return;await afterUpload(decId(id),key=>mcUploadCover(key,file))}
   function edit(id){if(locked())return;editComic(decId(id))}
 
-  window.AutoCover={runSelected,stop,setFilter,setSearch,setStatus,setCoverState,resolve,selectPage,selectFiltered,clearSelection,toggle,prev,next,find,pick,accept,internalize,upload,edit};
+  window.AutoCover={runSelected,stop,cancelRetry(){cancelResume();return renderCovers()},setFilter,setSearch,setStatus,setCoverState,resolve,selectPage,selectFiltered,clearSelection,toggle,prev,next,find,pick,accept,internalize,upload,edit};
 })();

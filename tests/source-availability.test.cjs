@@ -33,3 +33,28 @@ test('Google quota does not block Open Library and timeouts are identified',asyn
  assert.equal(calls,2);
  assert.match(c.mcSourceFailure('Open Library',{name:'AbortError'}),/tiempo de espera/);
 });
+test('batch preflight serves exact GCD hits during a provider pause with no rejected network calls',async()=>{
+ const rows=Array.from({length:142},(_,i)=>({id:'gcd_'+(i+1),notes:'personal'}));
+ let calls=0;
+ const c=run(store(),async(url,opt)=>{
+   calls++;assert.match(url,/rpc\/mc_master_batch_cache$/);
+   const request=JSON.parse(opt.body);assert.deepEqual(Object.keys(request),['issue_ids']);
+   assert.equal(request.issue_ids.length,142);
+   const hits=Object.fromEntries(request.issue_ids.slice(0,45).map(id=>[id,{id,cover:'https://example.invalid/'+id}]));
+   return {ok:true,json:async()=>({hits,wait_ms:600000})};
+ });
+ const batch=await c.mcBatchCache(rows);
+ let found=0,limited=0;
+ for(const row of rows){
+   const errors=[],id=c.mcGcdId(row);
+   const r=await c.mcIssueCredits(id,errors,batch);
+   if(r.cover){assert.equal(r.cover,'https://example.invalid/'+id);found++}
+   if(errors.limited?.has('GCD'))limited++;
+ }
+ assert.equal(found,45);assert.equal(limited,97);assert.equal(calls,1);
+});
+test('failed preflight keeps regular lookup available',async()=>{
+ let calls=0;const c=run(store(),async()=>++calls===1?{ok:false,status:503}:{ok:true,json:async()=>({id:'11'})});
+ const cache=await c.mcBatchCache([{id:'gcd_11'}]);
+ assert.equal(cache,null);assert.equal((await c.mcGcdRequest({id:'11'},cache)).id,'11');
+});

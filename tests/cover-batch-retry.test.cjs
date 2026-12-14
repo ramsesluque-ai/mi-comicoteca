@@ -58,3 +58,22 @@ test('a later rejection wins over an in-flight failed download',async()=>{
  c.CoverVault.attach=async(_,url)=>{row.coverRejectedSourceUrl=url;throw Error('rejected')};
  await api.selectFiltered();await api.runSelected();assert.equal(writes,0);
 });
+test('long pause resumes once, on the same screen, excluding completed and modified rows',async()=>{
+ let now=100000,again,seen=[];
+ const {api,c,saved}=setup(3,async q=>{seen.push(q.issueNr);return q.issueNr==='2'?hit():limited()});
+ c.Date={now:()=>now};c.mcProviderPause=new Map([['GCD',now+60000]]);
+ c.setTimeout=(fn,delay)=>{if(delay>5000){again=fn;return 5}fn()};c.clearTimeout=()=>{};
+ c.document.getElementById=()=>({});
+ await api.selectFiltered();await api.runSelected();assert.equal(typeof again,'function');
+ (await c.getStore('comics','3')).title='Revised';
+ now+=62000;seen=[];c.mcLookupEdition=async q=>{seen.push(q.issueNr);return hit()};
+ again();await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(seen,['1']);assert.deepEqual(saved,['2','1']);
+});
+test('cancelled retry never resumes',async()=>{
+ let again,calls=0;
+ const {api,c}=setup(1,async()=>{calls++;return limited()});
+ c.mcProviderPause=new Map([['GCD',Date.now()+60000]]);
+ c.setTimeout=(fn,delay)=>{if(delay>5000){again=fn;return 5}fn()};c.clearTimeout=()=>{};
+ await api.selectFiltered();await api.runSelected();await api.cancelRetry();again();assert.equal(calls,1);
+});
