@@ -77,3 +77,24 @@ test('cancelled retry never resumes',async()=>{
  c.setTimeout=(fn,delay)=>{if(delay>5000){again=fn;return 5}fn()};c.clearTimeout=()=>{};
  await api.selectFiltered();await api.runSelected();await api.cancelRetry();again();assert.equal(calls,1);
 });
+function login(c,fetcher){
+ c.DBN='comicteca-user-test'; c.MC_ACCOUNT_ID='test';c.MI_COMICOTECA_CLOUD={url:'https://test.invalid',publishableKey:'public'};
+ c.localStorage=c.sessionStorage={getItem:()=>JSON.stringify({user:{id:'test'},access_token:'fake'})};c.AbortSignal=AbortSignal;c.fetch=fetcher;
+}
+test('solo se marca en servidor la ficha confirmada y se excluyen datos personales',async()=>{
+ const {api,c,settings}=setup(2,async()=>limited());let payload;
+ (await c.getStore('comic','1')).notes='privado';
+ login(c,async(_,options)=>{payload=JSON.parse(options.body);return {ok:true,json:async()=>['1']}});
+ await api.selectFiltered();await api.runSelected();
+ assert.equal(payload.p_action,'add');assert.equal(payload.p_items.length,2);
+ assert.ok(!JSON.stringify(payload).includes('privado'));
+ assert.equal(settings.get('mc-cover-review-v1:comic:1').reason,'Servidor');
+ assert.notEqual(settings.get('mc-cover-review-v1:comic:2').reason,'Servidor');
+});
+test('un fallo del servidor mantiene el reintento local',async()=>{
+ const {api,c,settings}=setup(1,async()=>limited());
+ login(c,async()=>{throw Error('offline')});
+ await api.selectFiltered();await api.runSelected();
+ const flag=settings.get('mc-cover-review-v1:comic:1');
+ assert.equal(flag.state,'retry');assert.notEqual(flag.reason,'Servidor');
+});
