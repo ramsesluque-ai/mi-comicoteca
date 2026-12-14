@@ -9,6 +9,9 @@
   ];
   let magazineClosed=false,position=0,paused=false;
   const interval=120000;
+  // El Dashboard puede reconstruirse durante una sincronización.
+  // El plazo pertenece a la campaña, no al nodo que la muestra.
+  let nextChange=0;
   function campaignHtml(item){
     const tag=item.route?'button':'a';
     const target=item.route?'type="button" data-promo-route="'+item.route+'"':'href="'+item.link+'" target="_blank" rel="noopener noreferrer"';
@@ -40,16 +43,43 @@
             control.title=paused?'Reanudar rotación':'Pausar rotación';
             control.setAttribute('aria-label',control.title);
           };
-          control.onclick=()=>{paused=!paused;update()};
+          const slot=this.querySelector('.mc-ad-slot');
+          if(!slot)return;
+          const schedule=()=>{
+            clearTimeout(this.timer);
+            this.timer=null;
+            if(paused||!this.isConnected)return;
+            if(!nextChange)nextChange=Date.now()+interval;
+            this.timer=setTimeout(advance,Math.max(0,nextChange-Date.now()));
+          };
+          const advance=()=>{
+            if(!this.isConnected||paused)return;
+            if(current!=='dashboard'||document.hidden||slot.matches(':active')||slot.querySelector(':focus-visible')){
+              // No retirar el enlace bajo el foco del teclado ni perder un ciclo entero.
+              this.timer=setTimeout(advance,1000);
+              return;
+            }
+            if(Date.now()>=nextChange){
+              position=(position+1)%campaigns.length;
+              nextChange=Date.now()+interval;
+              slot.innerHTML=campaignHtml(campaigns[position]);
+            }
+            schedule();
+          };
+          control.onclick=()=>{
+            paused=!paused;
+            nextChange=0;
+            update();
+            schedule();
+          };
           update();
-          this.timer=setInterval(()=>{
-            if(paused||document.hidden||current!=='dashboard'||this.matches(':hover,:focus-within'))return;
-            position=(position+1)%campaigns.length;
-            this.querySelector('.mc-ad-slot').innerHTML=campaignHtml(campaigns[position]);
-          },interval);
+          schedule();
         });
       }
-      disconnectedCallback(){clearInterval(this.timer);this.timer=null}
+      disconnectedCallback(){
+        clearTimeout(this.timer);this.timer=null;
+        if(current!=='dashboard'||magazineClosed)nextChange=0;
+      }
     });
   }
   document.addEventListener('click',event=>{

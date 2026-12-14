@@ -16,19 +16,34 @@ test('Revista solo en Dashboard y cierre persistente por cuenta',async()=>{
  assert.doesNotMatch(await open('a').dashboard(),banner);
  assert.match(await open('b').dashboard(),banner);
 });
-test('La rotación se detiene al pausar, salir o cerrar el Dashboard',()=>{
- let Spot,tick,delay,cleared=false;
- const c={current:'dashboard',document:{addEventListener(){}},HTMLElement:class{},
+test('La rotación conserva su plazo al redibujar el Dashboard y respeta los controles',()=>{
+ let Spot,now=0,focused=false,seq=0;
+ const timers=new Map();
+ const c={head:()=>'',current:'dashboard',document:{addEventListener(){}},HTMLElement:class{},Date:{now:()=>now},
  customElements:{get(){},define(k,v){Spot=v}},queueMicrotask:fn=>fn(),
- setInterval(fn,ms){tick=fn;delay=ms;return 1},clearInterval(){cleared=true}};
+ setTimeout(fn,ms){timers.set(++seq,{fn,at:now+ms});return seq},clearTimeout(id){timers.delete(id)}};
  c.window=c;vm.runInNewContext(fs.readFileSync('dashboard-pbi.js','utf8'),c);
- const spot=new Spot(),slot={},control={setAttribute(){}};
- Object.assign(spot,{isConnected:true,matches:()=>false,querySelector:k=>k.includes('pause')?control:slot});
- spot.connectedCallback();assert.equal(delay,120000);
- tick();assert.match(slot.innerHTML,/data-promo-route="scanner"/);
- control.onclick();tick();assert.match(slot.innerHTML,/scanner/);
- control.onclick();c.current='amigos';tick();assert.match(slot.innerHTML,/scanner/);
- c.current='dashboard';tick();assert.match(slot.innerHTML,/fliphtml5/);
- spot.disconnectedCallback();assert.ok(cleared);
- assert.doesNotMatch(c.PbiDashboard.friends?.toString()||'',/mc-spot/);
+ const slot={matches:()=>false,querySelector:()=>focused},control={setAttribute(){}};
+ function mount(){
+   const spot=new Spot();
+   Object.assign(spot,{isConnected:true,matches:()=>true,querySelector:k=>k.includes('pause')?control:slot});
+   spot.connectedCallback();assert.equal(timers.size,1);return spot;
+ }
+ function tick(t){
+   now=t;
+   for(const [id,task] of [...timers])if(task.at<=now){timers.delete(id);task.fn()}
+ }
+ let spot=mount();
+ for(let t=30000;t<=90000;t+=30000){
+   tick(t);spot.disconnectedCallback();spot=mount();
+ }
+ tick(119999);assert.equal(slot.innerHTML,undefined);
+ tick(120000);assert.match(slot.innerHTML,/data-promo-route="scanner"/);
+ control.onclick();tick(240000);assert.match(slot.innerHTML,/scanner/);
+ control.onclick();focused=true;tick(360000);assert.match(slot.innerHTML,/scanner/);
+ focused=false;tick(361000);assert.match(slot.innerHTML,/fliphtml5/);
+ c.document.hidden=true;tick(481000);assert.match(slot.innerHTML,/fliphtml5/);
+ c.document.hidden=false;tick(482000);assert.match(slot.innerHTML,/scanner/);
+ c.current='amigos';spot.disconnectedCallback();assert.equal(timers.size,0);
+ assert.doesNotMatch(c.PbiDashboard.friends(),/mc-spot/);
 });
