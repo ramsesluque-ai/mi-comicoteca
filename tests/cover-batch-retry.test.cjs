@@ -138,3 +138,25 @@ test('no vuelve a pedir una ficha en curso en el servidor',async()=>{
  assert.equal(selected.textContent,'0 seleccionadas');
  await api.runSelected();assert.equal(calls,1);
 });
+test('Sin portada usa filas sin imágenes vacías y Con portada mantiene la galería',async()=>{
+ const {api,c,render}=setup(2,async()=>hit());
+ const controls={},body={},images=[];
+ c.document.getElementById=id=>({mcCoverControls:controls,coversbody:body})[id];
+ c.img=x=>{images.push(x.id);return '<img>'};
+ c.renderCovers=render;
+ Object.assign(await c.getStore('comics','1'),{issueNr:0,title:'A & B',isbn:'12345'});
+ (await c.getStore('comics','2')).coverKey='saved';
+ await render(false);
+ assert.match(body.innerHTML,/<li class="mc-issue-row">/);
+ assert.match(body.innerHTML,/Nº 0.*1984.*A &amp; B/);
+ assert.match(body.innerHTML,/Toutain · ISBN 12345/);
+ assert.match(body.innerHTML,/Buscar portada y datos.*Subir imagen.*Ficha/);
+ assert.doesNotMatch(body.innerHTML,/cover-manager-card|<img/);
+ assert.deepEqual(images,[]);
+ await api.setCoverState('all');
+ assert.equal(body.innerHTML.match(/<li class="mc-issue-row">/g).length,2);
+ assert.deepEqual(images,['2']);
+ await api.setCoverState('covered');
+ assert.match(body.innerHTML,/cover-manager-grid/);
+ assert.deepEqual(images,['2','2']);
+});

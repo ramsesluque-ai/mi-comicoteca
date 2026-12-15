@@ -473,7 +473,46 @@
       <strong id="mcAutoCoverProgress" role="status" ${searchMessage()?'':'hidden'}>${escOpt(searchMessage())}</strong>
       ${running?'<progress id="mcCoverBar" aria-label="Actualización de portadas y datos" style="width:100%;height:8px;accent-color:#6885ff"></progress>':''}
     </div>`;
-    document.getElementById('coversbody').innerHTML=`<div class="cover-manager-grid">${slice.map(x=>{const id=encId(x.id),checked=selected.has(String(x.id)),disabled=running||jobPending(x.id);return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px"><input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)"></label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div>${flagCard(x,id)}<div class="cover-actions"><button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">${covered(x)?'Buscar datos':'Buscar portada y datos'}</button>${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button></div></div></article>`}).join('')||'<div class="empty">No hay fichas con estos filtros.</div>'}</div><div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
+    const gallery=f.coverState==='covered';
+    const items=slice.map(x=>{
+      const id=encId(x.id),checked=selected.has(String(x.id)),disabled=running||jobPending(x.id);
+      const name=x.catalogHeader||x.series||x.title||'Sin título';
+      const number=String(x.issueNr??'').trim();
+      const checkbox=`<input aria-label="Seleccionar ${escOpt(name)} ${escOpt(number)}" type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)">`;
+      const actions=`<button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">${covered(x)?'Buscar datos':'Buscar portada y datos'}</button>${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button>`;
+      if(gallery)return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px">${checkbox}</label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div>${flagCard(x,id)}<div class="cover-actions">${actions}</div></div></article>`;
+      const meta=[x.publisher,x.volume,x.stage,x.startYear,x.isbn&&'ISBN '+x.isbn].filter(Boolean);
+      return `<li class="mc-issue-row">
+        <label class="mc-issue-check">${checkbox}</label>
+        ${covered(x)?img(x,'mc-issue-thumb'):''}
+        <div class="mc-issue-info">
+          <div>${number?`<strong class="mc-issue-nr">Nº ${escOpt(number)}</strong>`:''}<b>${escOpt(name)}</b>${x.title&&x.title!==name?' · '+escOpt(x.title):''}</div>
+          <div class="small muted">${escOpt(meta.join(' · '))}</div>
+          ${flagCard(x,id)}
+        </div>
+        <div class="mc-issue-actions">${actions}</div>
+      </li>`;
+    }).join('');
+    const results=!items?'<div class="empty">No hay fichas con estos filtros.</div>':
+      gallery?`<div class="cover-manager-grid">${items}</div>`:`<style>
+        #coversbody .mc-issue-list{list-style:none;padding:0;margin:0;container-type:inline-size}
+        #coversbody .mc-issue-row{display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+        #coversbody .mc-issue-row:has(input:checked){background:rgba(85,125,255,.12)}
+        #coversbody .mc-issue-check{display:grid;place-items:center;cursor:pointer;width:28px;min-height:36px;margin:0}
+        #coversbody .mc-issue-check input{width:17px;height:17px;margin:0;cursor:pointer;accent-color:#537aff}
+        #coversbody .mc-issue-thumb{width:32px;height:45px;min-height:0;padding:0;object-fit:contain;overflow:hidden;font-size:0}
+        #coversbody .mc-issue-info{flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.45;font-size:14px}
+        #coversbody .mc-issue-info .small{font-size:12px}
+        #coversbody .mc-issue-nr{display:inline-block;margin-right:9px;background:rgba(85,125,255,.18);padding:1px 6px;border-radius:5px}
+        #coversbody .mc-issue-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+        #coversbody .mc-issue-actions .btn{width:auto;margin:0;min-height:34px;cursor:pointer}
+        @container (max-width:740px){
+          #coversbody .mc-issue-row{padding:10px 6px;gap:6px}
+          #coversbody .mc-issue-actions{flex-basis:100%;gap:4px}
+          #coversbody .mc-issue-actions .btn{font-size:12px;padding:6px;flex:auto;min-height:38px;text-align:center;justify-content:center}
+        }
+      </style><ul class="mc-issue-list" aria-label="Fichas de cómics">${items}</ul>`;
+    document.getElementById('coversbody').innerHTML=`${results}<div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
     CoverVault?.hydrate?.();showMessage();updateSelectedCount();if(checkServer&&!running)refreshJobs().catch(()=>{});
   };
 
