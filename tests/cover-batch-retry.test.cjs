@@ -17,10 +17,11 @@ test('142 seleccionadas: la pausa en la primera no bloquea la siguiente',async()
  const seen=[];
  const {api,progress,selected,settings,saved,c}=setup(142,async q=>{seen.push(q.issueNr);return q.issueNr==='2'?hit():limited()});
  await api.selectFiltered();await api.runSelected();
- assert.equal(seen.length,142);assert.deepEqual(saved,['2']);assert.match(progress.textContent,/142\/142/);
- assert.doesNotMatch(progress.textContent,/detenido/);assert.match(selected.textContent,/141 seleccionadas/);
+ assert.equal(seen.length,142);assert.deepEqual(saved,['2']);assert.match(progress.textContent,/142 fichas revisadas/);
+ assert.doesNotMatch(progress.textContent,/detenido/);assert.match(selected.textContent,/0 seleccionadas/);
  assert.equal(settings.get('mc-cover-review-v1:comic:1').state,'retry');
- c.mcLookupEdition=async()=>hit();await api.runSelected();assert.equal(saved.length,142);
+ (await c.getStore('comics','2')).coverKey='saved';
+ c.mcLookupEdition=async()=>hit();await api.selectFiltered();await api.runSelected();assert.equal(saved.length,142);
  assert.equal(saved.filter(id=>id==='2').length,1);assert.match(selected.textContent,/^0 seleccionadas/);
 });
 test('una pausa corta se reintenta una sola vez',async()=>{
@@ -109,8 +110,31 @@ test('Portadas muestra un único aviso y oculta los detalles técnicos del lote'
   const [main,details]=controls.innerHTML.split('<details');
   assert.equal((main.match(/role="status"/g)||[]).length,1);
   assert.doesNotMatch(main,/Último lote|Reintentar en|Pendientes de reintento|Buscar en segundo plano/);
-  assert.match(details,/^ id="mcSearchDetails"\s*>/);
-  assert.match(details,/Buscar en segundo plano/);
-  assert.equal(main.includes('Puedes cerrar'),accepted.length===2);
+  assert.equal(details,undefined);
+  assert.doesNotMatch(main+body.innerHTML,/incidencias|reintento|en pausa|para revisar|sin coincidencias/i);
+  assert.match(main,accepted.length?/en proceso/:/2 fichas revisadas/);
  }
+});
+test('seleccionar la segunda página reemplaza la primera y el doble clic inicia un solo lote',async()=>{
+ const seen=[],{render,api,c,progress,selected}=setup(120,async q=>{
+  if(seen.length===10)assert.match(progress.textContent,/10 de 60 fichas/);
+  seen.push(q.issueNr);return limited();
+ });
+ const controls={},body={};
+ c.document.getElementById=id=>({mcCoverControls:controls,coversbody:body,mcAutoCoverProgress:progress,mcSelectedCount:selected})[id];
+ c.img=()=>'';
+ c.renderCovers=render;await render(false);await api.selectPage();api.next();await render(false);await api.selectPage();
+ assert.equal(selected.textContent,'60 seleccionadas');
+ await Promise.all([api.runSelected(),api.runSelected()]);
+ assert.deepEqual(seen,Array.from({length:60},(_,i)=>String(i+61)));
+ assert.equal(selected.textContent,'0 seleccionadas');
+ await api.runSelected();assert.equal(seen.length,60);
+});
+test('no vuelve a pedir una ficha en curso en el servidor',async()=>{
+ let calls=0;
+ const {api,c,selected}=setup(1,async()=>{calls++;return limited()});
+ login(c,async()=>({ok:true,json:async()=>['1']}));
+ await api.selectFiltered();await api.runSelected();await api.selectFiltered();
+ assert.equal(selected.textContent,'0 seleccionadas');
+ await api.runSelected();assert.equal(calls,1);
 });

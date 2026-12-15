@@ -1,11 +1,11 @@
 'use strict';
 /* v34: gestor seguro de portadas por filtros, selección y lotes para catálogos grandes. */
 (function(){
-  const MAX_SELECT=500,MAX_RUN=250,PER_PAGE=60;
+  const MAX_SELECT=500,PER_PAGE=60;
   const order=['publisher','catalogHeader','volume','stage','startYear'];
   const f={q:'',publisher:'',catalogHeader:'',volume:'',stage:'',startYear:'',status:'',coverState:'missing'};
   const selected=new Set();
-  let coverPage=1,running=false,stopRequested=false,lastProgress='',lastFilteredIds=[];
+  let coverPage=1,running=false,stopRequested=false,lastFilteredIds=[];
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   const code=v=>String(v??'').replace(/[^0-9Xx]/g,'').toUpperCase();
   const issue=v=>String(v??'').trim();
@@ -20,7 +20,6 @@
   // or its sync outbox for an unsuccessful lookup.
   const flags=new Map(),prefix='mc-cover-review-v1:';
   const labels={all:'Todas las fichas',missing:'Sin portada',covered:'Con portada',retry:'Pendientes de reintento',review:'Pendientes de revisión',none:'Sin coincidencias',error:'Con incidencias'};
-  const reasons={retry:'Fuente en pausa. Vuelve a completar esta ficha más tarde.',review:'Confirma la edición o la portada',none:'No se encontró la edición',error:'No se pudo completar la consulta o guardar la portada'};
   let storageWarning=false,renderTicket=0,latestRun='',onlyRun=false,restored=false;
   async function loadFlags(){
     if(storageWarning)return;
@@ -32,10 +31,10 @@
       if(!running&&!restored){
         restored=true;
         const summary=data.find(row=>row.key===prefix+'last');
-        if(summary){latestRun=summary.run;lastProgress=summary.text}
+        if(summary)latestRun=summary.run;
       }
       flags.clear();
-      for(const row of data)if(Object.prototype.hasOwnProperty.call(reasons,row.state))flags.set(String(row.id),row);
+      for(const row of data)if(['retry','review','none','error'].includes(row.state))flags.set(String(row.id),row);
     }catch{storageWarning=true}
   }
   async function mark(x,state,run='',reason='',options=[]){
@@ -69,11 +68,7 @@
   function flagCard(x,id){
     const flag=flags.get(String(x.id));
     const controls=`<div hidden data-job-id="${escOpt(x.id)}"><span class="small"></span> <button class="btn sm" onclick="AutoCover.cancelJob('${id}')">Cancelar solicitud</button></div>`;
-    if(!flag)return controls;
-    if(flag.state==='retry'&&flag.reason==='Servidor')return controls;
-    return controls+'<div class="small" style="margin:8px 0"><b>'+labels[flag.state]+'</b><br>'+(flag.reason==='image'?'Se localizaron datos, pero falta la portada':flag.state==='retry'&&flag.reason?escOpt(flag.reason)+' en pausa':reasons[flag.state])+'</div>'+
-      (flag.options?.length&&flag.identity===identity(x)?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.find('${id}',true)">Ver coincidencias guardadas</button>`:'')+
-      '<button class="btn sm" '+(running?'disabled':'')+' onclick="AutoCover.resolve(\''+id+'\')">Marcar como revisada</button>';
+    return controls+(flag?.options?.length&&flag.identity===identity(x)?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.find('${id}',true)">Ver coincidencias guardadas</button>`:'');
   }
   async function resolve(id){
     if(locked())return;
@@ -95,28 +90,12 @@
       (!extra&&onlyRun?'<div style="padding:0 15px 10px"><b>Último lote · '+labels[f.coverState]+'</b> <button class="btn sm" onclick="AutoCover.setCoverState(\''+f.coverState+'\')">Ver todos los lotes</button></div>':'')+
       (!extra&&storageWarning?'<p role="alert">No se han podido conservar los estados en este navegador. Comprueba el espacio disponible.</p>':'');
   }
-  function batchPause(rows){
-    if(running||!latestRun||typeof mcProviderPause==='undefined'||typeof mcSourceNotice!=='function')return '';
-    if(!rows.some(x=>{const f=flags.get(String(x.id));return f?.run===latestRun&&f.state==='retry'}))return '';
-    return mcSourceNotice([...mcProviderPause].filter(([,until])=>until>Date.now()).map(([name])=>name));
-  }
-  function batchButtons(rows){
-    if(!latestRun||running)return '';
-    const counts={retry:0,review:0,none:0,error:0};
-    for(const x of rows){
-      const flag=flags.get(String(x.id));
-      if(flag?.run===latestRun)counts[flag.state]++;
-    }
-    return Object.entries(counts).filter(([,n])=>n).map(([key,n])=>
-      '<button type="button" class="btn sm" data-batch-state="'+key+'" onclick="AutoCover.setCoverState(\''+key+'\',true)">'+(key==='review'?'Para revisar':labels[key])+' · '+n+'</button>').join('');
-  }
-
   function filterCore(rows,includeSearch=true,useState=true){let a=byStatus(rows);for(const k of order)if(f[k])a=a.filter(x=>val(x,k)===String(f[k]));if(includeSearch&&f.q){const q=mcTextFilter(f.q);a=a.filter(x=>q([x.publisher,x.catalogHeader,x.series,x.volume,x.stage,x.startYear,x.title,x.issueNr,x.isbn].join(' ')))}return useState?byCover(a):a}
   function rowsBefore(rows,field){let a=byStatus(rows);for(const k of order){if(k===field)break;if(f[k])a=a.filter(x=>val(x,k)===String(f[k]))}return a}
   function values(rows,field){return [...new Set(rows.map(x=>val(x,field)).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),'es',{numeric:true,sensitivity:'base'}))}
   function selectHtml(id,label,vals,current){return `<select id="${id}" ${running?'disabled':''} onchange="AutoCover.setFilter('${id}',this.value)"><option value="">${label}</option>${vals.map(v=>`<option value="${escOpt(v)}" ${String(current)===String(v)?'selected':''}>${escOpt(v)}</option>`).join('')}</select>`}
-  function locked(){if(!running)return false;toast('Detén primero el lote de portadas');return true}
-  function clearSelected(){cancelResume();selected.clear();updateSelectedCount()}
+  function locked(){if(!running&&!starting)return false;toast('Detén primero el lote de portadas');return true}
+  function clearSelected(){cancelResume();batchMessage="";selected.clear();updateSelectedCount()}
 
   // Match the exact, published Maestro issue rather than the legacy search score.
   // The three legacy Batman Novaro identities are already grouped as 1954 by
@@ -159,7 +138,7 @@
         cancelResume();return;
       }
       const now=Date.now();
-      const ready=new Map([...waiting].filter(([id,v])=>v.until<=now&&selected.has(id)&&flags.get(id)?.state==='retry'));
+      const ready=new Map([...waiting].filter(([id,v])=>v.until<=now&&flags.get(id)?.state==='retry'));
       if(ready.size){
         cancelResume();
         window.AutoCover.runSelected(ready).catch(()=>toast('No se pudo reanudar. Se conserva la selección.'));
@@ -284,7 +263,7 @@
 
   // Only bibliographic identifiers go to the caller's authenticated queue.
   const background=new Map();
-  let queueBusy=false,queueStatus='',queueOwner='',queueEpoch=0;
+  let starting=false,queueOwner='',queueEpoch=0;
   async function queueCall(action,rows=[]){
     const cfg=window.MI_COMICOTECA_CLOUD,owner=account();
     if(!cfg?.url||typeof MC_ACCOUNT_ID!=='string'||!MC_ACCOUNT_ID||owner!=='comicteca-user-'+MC_ACCOUNT_ID)return null;
@@ -310,6 +289,7 @@
   async function enqueue(rows){
     const owner=account(),accepted=new Set();
     if(!rows.length)return accepted;
+    if(queueOwner!==owner){queueOwner=owner;background.clear()}
     for(let i=0;i<rows.length;i+=250){
       const ids=await queueCall('add',rows.slice(i,i+250));
       if(!ids||owner!==account())break;
@@ -329,24 +309,7 @@
     const ids=await enqueue([live]);
     if(!ids.has(String(row.id)))return 'Sin confirmación del servidor. Comprueba la sincronización y la edición.';
     await mark(live,'retry','','Servidor');
-    return 'En cola en el servidor. Puedes cerrar el navegador y consultar el estado en Portadas.';
-  }
-  async function serverSelection(){
-    if(queueBusy||locked()||!selected.size)return;
-    const owner=account();
-    queueBusy=true;cancelResume();showMessage();
-    try{
-      const rows=(await allStore('comics')).filter(r=>selected.has(String(r.id))&&!covered(r));
-      if(account()!==owner)return;
-      const accepted=await enqueue(rows);
-      if(account()!==owner)return;
-      for(const r of rows)if(accepted.has(String(r.id))){
-        selected.delete(String(r.id));await mark(r,'retry','','Servidor');
-      }
-      queueStatus=accepted.size+' de '+rows.length+' solicitudes confirmadas.'+(accepted.size===rows.length&&rows.length?' Puedes cerrar el navegador.':'')+
-        (rows.length>accepted.size?' Las demás siguen seleccionadas. Comprueba la sincronización y el identificador de edición.':'');
-      batchMessage=!rows.length?'Selecciona fichas sin portada.':accepted.size===rows.length?'':accepted.size?'Búsqueda en curso solo para parte de la selección. Consulta los detalles.':'No se pudo iniciar la búsqueda en segundo plano. Consulta los detalles.';
-    }finally{queueBusy=false;await renderCovers()}
+    return 'Actualizando la portada en segundo plano.';
   }
   async function cancelJob(encoded){
     if(locked())return;
@@ -358,35 +321,40 @@
     await renderCovers();
   }
   async function refreshJobs(){
-    if(running||queueBusy)return;
+    if(running||starting)return;
     const ticket=++queueEpoch,owner=account();
     if(queueOwner!==owner){queueOwner=owner;background.clear()}
     const jobs=await queueCall('list');
     if(ticket!==queueEpoch||owner!==account()||running)return;
-    const node=document.getElementById('mcQueueSummary');
-    if(!jobs){if(background.size&&!running&&!resume&&!batchMessage){const el=document.getElementById('mcSearchMessage');if(el)el.textContent='No se pudo actualizar el estado de la búsqueda.'}if(node)node.textContent='Estado del servidor sin confirmar';return}
-    const hadJobs=background.size>0;
+    if(!jobs)return;
+    const activeJobs=jobs.filter(j=>['waiting','fetching'].includes(j.state));
+    let changed=activeJobs.length!==background.size||activeJobs.some(j=>!background.has(String(j.id)));
     background.clear();
-    let done=0,review=0,changed=false;
+    for(const job of activeJobs){
+      const id=String(job.id);
+      background.set(id,job);
+      if(selected.delete(id))changed=true;
+    }
     for(const job of jobs){
+      if(ticket!==queueEpoch||running||account()!==owner)return;
       const id=String(job.id),flag=flags.get(id);
       if(['waiting','fetching'].includes(job.state)){
-        background.set(id,job);
         if(!flag){await mark({id},'retry','','Servidor');changed=true}
       }else{
-        if(job.state==='done')done++;
-        if(job.state==='review')review++;
         if(flag?.state==='retry'&&flag.reason==='Servidor'){
           await mark({id},job.state==='review'?'review':'');changed=true;
         }
       }
     }
     if(ticket!==queueEpoch||running)return;
-    if(hadJobs&&!background.size&&!batchMessage&&done)batchMessage='Búsqueda terminada. Sincroniza para ver los cambios.';
     showMessage();
     if(changed&&!running&&ticket===queueEpoch)await renderCovers(false);
-    const summary=document.getElementById('mcQueueSummary');
-    if(summary)summary.textContent='Servidor · '+background.size+' en cola · últimos 7 días: '+done+' enlaces encontrados · '+review+' para revisar';
+    if(background.size&&ticket===queueEpoch&&document.getElementById('mcCoverControls')){
+      clearTimeout(refreshJobs.timer);
+      refreshJobs.timer=setTimeout(()=>{
+        if(document.getElementById('mcCoverControls')&&owner===account()&&ticket===queueEpoch)refreshJobs().catch(()=>{});
+      },60000);
+    }
     for(const el of document.querySelectorAll?.('[data-job-id]')||[]){
       const job=background.get(el.dataset.jobId);
       el.hidden=!job;
@@ -449,19 +417,24 @@
     finally{p.saving=false;if(p.box.isConnected)p.box.querySelector('button').disabled=false}
   }
   function progressText(s,finished=false){return `Revisadas ${s.checked}/${s.total} · portadas copiadas ${s.saved} · enlaces pendientes de copia ${s.linked} · fichas con datos nuevos ${s.updated}${s.same?' · sin cambios '+s.same:''}${s.retry?' · para reintentar '+s.retry:''}${!finished||s.errors||s.skipped||s.none?' · para revisar '+s.skipped+' · sin coincidencias '+s.none+' · incidencias '+s.errors:''}${stopRequested?(finished?' · detenido':' · deteniendo…'):''}`}
-  let batchMessage='';
+  let batchMessage='',currentBatch=null;
+  function jobPending(id){return queueOwner===account()&&background.has(String(id))}
   function searchMessage(){
-    if(queueBusy||running)return 'Buscando portadas y datos…';
-    if(resume)return 'Búsqueda en proceso. Deja Portadas abierta para completar los reintentos.';
-    if(batchMessage&&(!background.size||!batchMessage.startsWith('Búsqueda terminada')))return batchMessage;
-    if(background.size)return 'Buscando portadas en segundo plano. Puedes cerrar la página.';
-    return '';
+    if(currentBatch&&currentBatch.owner!==account())return "";
+    if(running&&currentBatch){
+      const {checked,total}=currentBatch;
+      return `${stopRequested?'Deteniendo la actualización':'Actualizando portadas y datos'} · ${checked} de ${total} fichas`;
+    }
+    if(!selected.size&&(resume||currentBatch?.ids.some(jobPending)))return 'Actualización de portadas y datos en proceso';
+    return batchMessage||(!currentBatch&&background.size&&queueOwner===account()?'Actualización de portadas y datos en proceso':'');
   }
   function showMessage(){
-    const node=document.getElementById('mcSearchMessage');
+    const node=document.getElementById('mcAutoCoverProgress');
     if(node){node.textContent=searchMessage();node.hidden=!node.textContent}
+    const bar=document.getElementById('mcCoverBar');
+    if(bar&&currentBatch){bar.hidden=!running;bar.max=currentBatch.total;bar.value=currentBatch.checked}
   }
-  function paint(s){lastProgress=progressText(s);const e=document.getElementById('mcAutoCoverProgress');if(e)e.textContent=lastProgress}
+  function paint(s){currentBatch=s;showMessage()}
   function updateSelectedCount(){const btn=document.getElementById("mcCoverRun");if(btn)btn.disabled=running||!selected.size;const e=document.getElementById('mcSelectedCount');if(e)e.textContent=`${selected.size.toLocaleString('es-ES')} seleccionadas`}
 
   window.coversView=async function(){return head('Portadas','Filtra por colección, selecciona las fichas que quieras y completa únicamente ese bloque.')+`<div class="notice oknotice"><b>Trabajo por colecciones</b><div class="small muted">Editorial → Serie/Cabecera → Volumen/Etapa → Año. Se completan los datos vacíos y se conservan las portadas existentes. Si hay varias ediciones, elige una en la búsqueda individual.</div></div><div class="panel"><div id="mcCoverControls"></div><div id="coversbody"></div></div>`};
@@ -475,7 +448,6 @@
     const pubs=values(rowsBefore(all,'publisher'),'publisher'),headers=values(rowsBefore(all,'catalogHeader'),'catalogHeader'),vols=values(rowsBefore(all,'volume'),'volume'),stages=values(rowsBefore(all,'stage'),'stage'),years=values(rowsBefore(all,'startYear'),'startYear');
     const pages=Math.max(1,Math.ceil(filtered.length/PER_PAGE));coverPage=Math.max(1,Math.min(coverPage,pages));const slice=filtered.slice((coverPage-1)*PER_PAGE,coverPage*PER_PAGE);lastFilteredIds=slice.map(x=>String(x.id));
     const controls=document.getElementById('mcCoverControls');if(!controls)return;
-    const expanded=controls.querySelector?.('#mcSearchDetails')?.open||!['all','missing','covered'].includes(f.coverState);
     controls.innerHTML=`
     <div class="mc-cover-filter-dashboard mc-cover-filter-dashboard-v2">
       <label class="mc-cf mc-cf-search"><span>⌕ BUSCAR FICHA</span><input id="coverQ" ${running?'disabled':''} value="${escOpt(f.q)}" placeholder="Editorial, serie, número, ISBN…" oninput="AutoCover.setSearch(this.value)"></label>
@@ -489,44 +461,44 @@
     </div>
     ${stateButtons(scoped)}
     <div class="toolbar" style="padding:12px 15px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-      <button class="btn" ${running?'disabled':''} onclick="AutoCover.selectPage()">Seleccionar página (${lastFilteredIds.length})</button>
+      ${running?'<button class="btn" onclick="AutoCover.stop()">Detener</button>':`
+      <button class="btn" onclick="AutoCover.selectPage()">Seleccionar página (${lastFilteredIds.length})</button>
       <button class="btn" ${running?'disabled':''} onclick="AutoCover.selectFiltered()">Seleccionar todas las filtradas (${filtered.length.toLocaleString('es-ES')})</button>
       <button class="btn" ${running?'disabled':''} onclick="AutoCover.clearSelection()">Deseleccionar</button>
       <span id="mcSelectedCount" class="small muted">${selected.size.toLocaleString('es-ES')} seleccionadas</span>
       <button class="btn primary" ${running||!selected.size?'disabled':''} id="mcCoverRun" onclick="AutoCover.runSelected()">Completar portadas y datos</button>
-      ${running?'<button class="btn" onclick="AutoCover.stop()">Detener</button>':''}
+      `}
     </div>
     <div style="padding:10px 15px">
-      <strong id="mcSearchMessage" role="status" ${searchMessage()?'':'hidden'}>${escOpt(searchMessage())}</strong>
-      <details id="mcSearchDetails" ${expanded?'open':''}>
-        <summary style="cursor:pointer;padding:6px 0" class="small">Detalles de la búsqueda</summary>
-        ${stateButtons(scoped,true)}
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-      <button class="btn" ${running||queueBusy?'disabled':''} onclick="AutoCover.serverSelection()">Buscar en segundo plano</button>
-      ${resume?'<button class="btn" onclick="AutoCover.cancelRetry()">Cancelar reintento automático</button><span class="small">Un reintento a las '+new Date(resume.at).toLocaleTimeString('es-ES')+' si mantienes Portadas abierto</span>':''}
-      <span id="mcAutoCoverProgress"  class="small muted">${escOpt(lastProgress)}</span>${lastProgress?batchButtons(scoped)+batchPause(scoped):''}
-        <span class="small">${escOpt(queueStatus)}</span>
-        <span class="small" id="mcQueueSummary"></span>
-        <button class="btn sm" onclick="AutoCover.refreshJobs()">Actualizar estado</button>
-        </div>
-        <p class="small">Para buscar en segundo plano, sincroniza las fichas y comprueba que la edición esté identificada.</p>
-      </details>
+      <strong id="mcAutoCoverProgress" role="status" ${searchMessage()?'':'hidden'}>${escOpt(searchMessage())}</strong>
+      ${running?'<progress id="mcCoverBar" aria-label="Actualización de portadas y datos" style="width:100%;height:8px;accent-color:#6885ff"></progress>':''}
     </div>`;
-    document.getElementById('coversbody').innerHTML=`<div class="cover-manager-grid">${slice.map(x=>{const id=encId(x.id),checked=selected.has(String(x.id)),disabled=running;return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px"><input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)"></label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div>${flagCard(x,id)}<div class="cover-actions"><button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">${covered(x)?'Buscar datos':'Buscar portada y datos'}</button>${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button></div></div></article>`}).join('')||'<div class="empty">No hay fichas con estos filtros.</div>'}</div><div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
-    CoverVault?.hydrate?.();updateSelectedCount();if(checkServer&&!running)refreshJobs().catch(()=>{});
+    document.getElementById('coversbody').innerHTML=`<div class="cover-manager-grid">${slice.map(x=>{const id=encId(x.id),checked=selected.has(String(x.id)),disabled=running||jobPending(x.id);return `<article class="cover-manager-card ${x.coverKey?'found':'missing'}" style="position:relative"><label style="position:absolute;top:8px;left:8px;z-index:3;background:rgba(3,11,22,.86);padding:5px 7px;border-radius:8px"><input type="checkbox" ${checked?'checked':''} ${disabled?'disabled':''} onchange="AutoCover.toggle('${id}',this.checked)"></label>${img(x,'cover gallerycover')}<div><div class="record-kicker">${escOpt(x.publisher)} · ${escOpt([x.volume,x.stage,x.startYear].filter(Boolean).join(' · '))}</div><div class="record-title">${escOpt(x.catalogHeader||x.series)}</div><div class="record-sub">${x.issueNr!==''?'Nº '+escOpt(x.issueNr):''}${x.title?' · '+escOpt(x.title):''}</div><div class="isbn">ISBN: ${escOpt(x.isbn||'sin informar')}</div>${flagCard(x,id)}<div class="cover-actions"><button class="btn sm primary" ${running?'disabled':''} onclick="AutoCover.find('${id}')">${covered(x)?'Buscar datos':'Buscar portada y datos'}</button>${!x.coverKey&&x.coverUrl?`<button class="btn sm" ${running?'disabled':''} onclick="AutoCover.internalize('${id}')">Guardar esta portada</button>`:''}<label class="btn sm ${running?'disabled':''}">Subir imagen<input class="hidden" ${running?'disabled':''} type="file" accept="image/*" onchange="AutoCover.upload('${id}',this.files[0]);this.value='' "></label><button class="btn sm" ${running?'disabled':''} onclick="AutoCover.edit('${id}')">Ficha</button></div></div></article>`}).join('')||'<div class="empty">No hay fichas con estos filtros.</div>'}</div><div class="pager"><span>${filtered.length.toLocaleString('es-ES')} fichas · Página ${coverPage}/${pages}</span><span><button class="btn sm" ${running||coverPage<=1?'disabled':''} onclick="AutoCover.prev()">Anterior</button> <button class="btn sm" ${running||coverPage>=pages?'disabled':''} onclick="AutoCover.next()">Siguiente</button></span></div>`;
+    CoverVault?.hydrate?.();showMessage();updateSelectedCount();if(checkServer&&!running)refreshJobs().catch(()=>{});
   };
 
   async function runSelected(retryOnly=null){
-    if(running||queueBusy)return toast('Ya hay un proceso de portadas en marcha');
-    if(!selected.size)return toast('Selecciona primero las fichas que quieras completar');
+    if(running||starting)return;
+    if(!retryOnly&&!selected.size)return toast('Selecciona primero las fichas que quieras completar');
     if(!window.CoverVault?.attach)return toast('No se pudo iniciar el gestor de portadas');
     cancelResume();
-    const waiting=new Map(),serverRows=[];
-    const owner=account(),all=await allStore('comics'),map=new Map(all.map(x=>[String(x.id),x])),targets=[...selected].map(id=>map.get(String(id))).filter(x=>x&&matches(x,f.coverState)&&(!retryOnly||(!covered(x)&&retryOnly.get(String(x.id))?.identity===identity(x))));
-    if(running||owner!==account())return;
+    const waiting=new Map(),serverRows=[],owner=account();
+    let targets;
+    starting=true;
+    try{
+      const all=await allStore('comics');
+      if(owner!==account())return;
+      const map=new Map(all.map(x=>[String(x.id),x]));
+      targets=[...(retryOnly||selected).keys()].filter(id=>!jobPending(id)).map(id=>map.get(id))
+        .filter(x=>x&&matches(x,f.coverState)&&(!retryOnly||(!covered(x)&&retryOnly.get(String(x.id))?.identity===identity(x))));
+      if(!retryOnly){
+        selected.clear();
+        for(const x of targets)selected.add(String(x.id));
+      }
+    }finally{starting=false}
     if(retryOnly&&!targets.length){await renderCovers();return}
-    if(!targets.length){clearSelected();await renderCovers();return toast('No quedan fichas seleccionadas con estos filtros')}
-    const batch=targets.slice(0,MAX_RUN),s={checked:0,total:batch.length,saved:0,linked:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;lastProgress='';batchMessage='';queueStatus='';batchContext={};onlyRun=false;latestRun=uuid('cover-run');
+    if(!targets.length){clearSelected();await renderCovers();return}
+    const batch=targets,s={owner,ids:batch.map(x=>String(x.id)),checked:0,total:batch.length,saved:0,linked:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;batchMessage='';currentBatch=s;batchContext={};onlyRun=false;latestRun=uuid('cover-run');
     try{
       await renderCovers();paint(s);
       batchContext.batchRows=batch;
@@ -583,9 +555,7 @@
             else if(!r.changed&&!r.failed&&covered(x))s.same++;
           }
         }catch(e){if(account()!==owner){stopRequested=true;break}console.warn('AutoCover',x.id,e);s.errors++;await mark(x,'error',latestRun)}
-        const flag=flags.get(String(x.id));
         selected.delete(String(x.id));
-        if(flag?.state==='retry'&&flag.run===latestRun)selected.add(String(x.id));
         s.checked++;paint(s);updateSelectedCount();if(!stopRequested)await sleep(120);
       }
       if(account()!==owner)return;
@@ -596,13 +566,12 @@
         for(const id of ids){
           waiting.delete(id);selected.delete(id);await mark({id},'retry',latestRun,'Servidor');
         }
-        queueStatus=ids.size+' de '+serverRows.length+' reintentos confirmados por el servidor.'+(ids.size===serverRows.length?' Puedes cerrar el navegador.':' Las no confirmadas siguen en este dispositivo.');
       }
       planResume(owner,waiting);
-      const remain=selected.size;lastProgress=`Último lote · ${progressText(s,true)}${remain?` · quedan ${remain.toLocaleString('es-ES')} seleccionadas`:''}`;
       try{await putStore('settings',{key:prefix+'last',run:latestRun,text:'Último lote · '+progressText(s,true)})}catch{storageWarning=true}
-      batchMessage=stopRequested?'Búsqueda detenida.':s.retry&&selected.size?'Quedan portadas pendientes. Consulta los detalles.':serverRows.length?'':s.errors||s.skipped?'Búsqueda terminada. Hay fichas para revisar.':'Búsqueda terminada.';
-    }finally{running=false;stopRequested=false;batchContext={};await renderCovers()}
+      batchMessage=stopRequested?`Actualización detenida · ${s.checked} de ${s.total} fichas`:
+        `Revisión finalizada · ${s.checked} ${s.checked===1?'ficha revisada':'fichas revisadas'} · Portadas guardadas: ${s.saved} · Fichas con datos nuevos: ${s.updated}`;
+    }finally{running=false;stopRequested=false;showMessage();batchContext={};await renderCovers()}
   }
 
   function resetAfterFilter(){clearSelected();coverPage=1;onlyRun=false}
@@ -615,11 +584,27 @@
     if(!Object.prototype.hasOwnProperty.call(labels,state))return;
     clearSelected();coverPage=1;f.coverState=state;onlyRun=run;return renderCovers();
   }
-  async function selectPage(){if(locked())return;const add=lastFilteredIds.filter(id=>!selected.has(id));if(selected.size+add.length>MAX_SELECT)return toast(`La selección superaría ${MAX_SELECT} fichas. Completa primero el bloque actual.`);add.forEach(id=>selected.add(id));await renderCovers()}
-  async function selectFiltered(){if(locked())return;const rows=filterCore(await allStore('comics'));if(!rows.length)return toast('No hay fichas con estos filtros');if(rows.length>MAX_SELECT)return toast(`El filtro devuelve ${rows.length.toLocaleString('es-ES')} fichas. Usa “Seleccionar página” o acota por serie/volumen/año hasta ${MAX_SELECT} o menos.`);rows.forEach(x=>selected.add(String(x.id)));await renderCovers()}
+  async function selectPage(){
+    if(locked())return;
+    clearSelected();
+    for(const id of lastFilteredIds)if(!jobPending(id))selected.add(id);
+    await renderCovers();
+  }
+  async function selectFiltered(){
+    if(locked())return;
+    const owner=account(),rows=filterCore(await allStore('comics')).filter(x=>!jobPending(x.id));
+    if(locked()||owner!==account())return;
+    clearSelected();
+    if(rows.length>MAX_SELECT){
+      await renderCovers();
+      return toast(`Elige una página o filtra hasta un máximo de ${MAX_SELECT} fichas.`);
+    }
+    for(const x of rows)selected.add(String(x.id));
+    await renderCovers();
+  }
   function clearSelection(){if(locked())return;clearSelected();renderCovers()}
-  function toggle(id,on){if(locked())return;id=decId(id);if(on&&selected.size>=MAX_SELECT){toast(`Máximo ${MAX_SELECT} fichas seleccionadas`);renderCovers();return}on?selected.add(id):selected.delete(id);updateSelectedCount()}
-  function stop(){if(running){stopRequested=true;toast('Deteniendo al terminar la ficha actual')}}
+  function toggle(id,on){if(locked())return;id=decId(id);if(on&&jobPending(id)){renderCovers();return}cancelResume();batchMessage="";if(on&&selected.size>=MAX_SELECT){toast(`Máximo ${MAX_SELECT} fichas seleccionadas`);renderCovers();return}on?selected.add(id):selected.delete(id);updateSelectedCount()}
+  function stop(){if(running){stopRequested=true;showMessage()}}
   function prev(){if(locked())return;coverPage=Math.max(1,coverPage-1);renderCovers()}
   function next(){if(locked())return;coverPage++;renderCovers()}
   
@@ -633,5 +618,5 @@
   async function upload(id,file){if(locked()||!file)return;await afterUpload(decId(id),key=>mcUploadCover(key,file))}
   function edit(id){if(locked())return;editComic(decId(id))}
 
-  window.AutoCover={queueOne,serverSelection,cancelJob,refreshJobs,runSelected,stop,cancelRetry(){cancelResume();return renderCovers()},setFilter,setSearch,setStatus,setCoverState,resolve,selectPage,selectFiltered,clearSelection,toggle,prev,next,find,pick,accept,internalize,upload,edit};
+  window.AutoCover={queueOne,cancelJob,refreshJobs,runSelected,stop,cancelRetry(){cancelResume();return renderCovers()},setFilter,setSearch,setStatus,setCoverState,resolve,selectPage,selectFiltered,clearSelection,toggle,prev,next,find,pick,accept,internalize,upload,edit};
 })();
