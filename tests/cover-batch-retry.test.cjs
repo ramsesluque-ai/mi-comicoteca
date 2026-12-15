@@ -160,3 +160,25 @@ test('Sin portada usa filas sin imágenes vacías y Con portada mantiene la gale
  assert.match(body.innerHTML,/cover-manager-grid/);
  assert.deepEqual(images,['2','2']);
 });
+test('el avance cuenta imágenes guardadas y fichas enriquecidas, sin sumar enlaces pendientes',async()=>{
+ const messages=[];
+ const {api,c,progress}=setup(3,async q=>{
+  messages.push(progress.textContent);
+  const result=hit();
+  if(q.issueNr==='1')Object.assign(result.enriched[0].data,{writer:'Guionista',pages:42});
+  return result;
+ });
+ c.mcCredits=x=>x.writer?{writer:x.writer}:{};
+ c.mcSEBibliographic=String;
+ c.CoverVault.attach=async(row,url,options)=>{
+  if(row.id==='2')throw Error('offline');
+  await options.beforeSave();
+ };
+ const put=c.putStore;
+ c.putStore=(k,v)=>k==='comics'?Promise.resolve():put(k,v);
+ await api.selectFiltered();await api.runSelected();
+ assert.match(messages[0],/0 de 3 fichas · Portadas guardadas: 0 · Fichas con datos nuevos: 0/);
+ assert.match(messages[1],/1 de 3 fichas · Portadas guardadas: 1 · Fichas con datos nuevos: 1/);
+ assert.match(messages[2],/2 de 3 fichas · Portadas guardadas: 1 · Fichas con datos nuevos: 1/);
+ assert.match(progress.textContent,/3 fichas revisadas · Portadas guardadas: 2 · Fichas con datos nuevos: 1/);
+});

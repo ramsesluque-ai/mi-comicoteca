@@ -419,13 +419,16 @@
   function progressText(s,finished=false){return `Revisadas ${s.checked}/${s.total} · portadas copiadas ${s.saved} · enlaces pendientes de copia ${s.linked} · fichas con datos nuevos ${s.updated}${s.same?' · sin cambios '+s.same:''}${s.retry?' · para reintentar '+s.retry:''}${!finished||s.errors||s.skipped||s.none?' · para revisar '+s.skipped+' · sin coincidencias '+s.none+' · incidencias '+s.errors:''}${stopRequested?(finished?' · detenido':' · deteniendo…'):''}`}
   let batchMessage='',currentBatch=null;
   function jobPending(id){return queueOwner===account()&&background.has(String(id))}
+  function resultCounts(s){
+    return `Portadas guardadas: ${s.results.covers.size} · Fichas con datos nuevos: ${s.results.data.size}`;
+  }
   function searchMessage(){
     if(currentBatch&&currentBatch.owner!==account())return "";
     if(running&&currentBatch){
       const {checked,total}=currentBatch;
-      return `${stopRequested?'Deteniendo la actualización':'Actualizando portadas y datos'} · ${checked} de ${total} fichas`;
+      return `${stopRequested?'Deteniendo la actualización':'Actualizando portadas y datos'} · ${checked} de ${total} fichas · ${resultCounts(currentBatch)}`;
     }
-    if(!selected.size&&(resume||currentBatch?.ids.some(jobPending)))return 'Actualización de portadas y datos en proceso';
+    if(!selected.size&&(resume||currentBatch?.ids.some(jobPending)))return `Actualización de portadas y datos en proceso · ${resultCounts(currentBatch)}`;
     return batchMessage||(!currentBatch&&background.size&&queueOwner===account()?'Actualización de portadas y datos en proceso':'');
   }
   function showMessage(){
@@ -537,7 +540,10 @@
     }finally{starting=false}
     if(retryOnly&&!targets.length){await renderCovers();return}
     if(!targets.length){clearSelected();await renderCovers();return}
-    const batch=targets,s={owner,ids:batch.map(x=>String(x.id)),checked:0,total:batch.length,saved:0,linked:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;batchMessage='';currentBatch=s;batchContext={};onlyRun=false;latestRun=uuid('cover-run');
+    // A scheduled second pass belongs to the same selection. Count each comic once per category.
+    const previous=retryOnly&&currentBatch?.owner===owner?currentBatch:null;
+    const results=previous?.results||{covers:new Set(),data:new Set()};
+    const batch=targets,s={owner,results,ids:previous?.ids||batch.map(x=>String(x.id)),checked:0,total:batch.length,saved:0,linked:0,updated:0,same:0,retry:0,skipped:0,none:0,errors:0};running=true;stopRequested=false;batchMessage='';currentBatch=s;batchContext={};onlyRun=false;latestRun=uuid('cover-run');
     try{
       await renderCovers();paint(s);
       batchContext.batchRows=batch;
@@ -545,6 +551,7 @@
       for(const x of batch){
         if(stopRequested)break;
         if(account()!==owner){stopRequested=true;break}
+        let savedCover=false;
         try{
           const active=()=>account()===owner&&!stopRequested;
           let result=await lookup(x,true,active);
@@ -582,7 +589,8 @@
           
           else{
             const r=await applyCandidate(x,candidate,owner);
-            if(r.changed)s.updated++;
+            if(r.changed){s.updated++;results.data.add(String(x.id))}
+            if(r.cover){savedCover=true;s.saved++;results.covers.add(String(x.id))}
             if(r.linked){s.linked++;await mark(x,'')}
             else if(r.failed){s.errors++;await mark(x,'error',latestRun)}
             else if(!r.cover&&!covered(x)&&!candidate.data.coverUrl){
@@ -590,12 +598,11 @@
               else if(result.errors?.length){s.errors++;await mark(x,'error',latestRun)}
               else{s.none++;await mark(x,'none',latestRun,'image')}
             }else await mark(x,'');
-            if(r.cover){s.saved++;await sleep(1100)}
-            else if(!r.changed&&!r.failed&&covered(x))s.same++;
+            if(!r.cover&&!r.changed&&!r.failed&&covered(x))s.same++;
           }
         }catch(e){if(account()!==owner){stopRequested=true;break}console.warn('AutoCover',x.id,e);s.errors++;await mark(x,'error',latestRun)}
         selected.delete(String(x.id));
-        s.checked++;paint(s);updateSelectedCount();if(!stopRequested)await sleep(120);
+        s.checked++;paint(s);updateSelectedCount();if(!stopRequested)await sleep(savedCover?1220:120);
       }
       if(account()!==owner)return;
       window.CloudSync?.schedule?.();
@@ -608,8 +615,8 @@
       }
       planResume(owner,waiting);
       try{await putStore('settings',{key:prefix+'last',run:latestRun,text:'Último lote · '+progressText(s,true)})}catch{storageWarning=true}
-      batchMessage=stopRequested?`Actualización detenida · ${s.checked} de ${s.total} fichas`:
-        `Revisión finalizada · ${s.checked} ${s.checked===1?'ficha revisada':'fichas revisadas'} · Portadas guardadas: ${s.saved} · Fichas con datos nuevos: ${s.updated}`;
+      batchMessage=stopRequested?`Actualización detenida · ${s.checked} de ${s.total} fichas · ${resultCounts(s)}`:
+        `Revisión finalizada · ${previous?.checked??s.checked} ${(previous?.checked??s.checked)===1?'ficha revisada':'fichas revisadas'} · ${resultCounts(s)}`;
     }finally{running=false;stopRequested=false;showMessage();batchContext={};await renderCovers()}
   }
 
