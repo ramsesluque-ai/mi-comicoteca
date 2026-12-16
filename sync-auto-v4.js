@@ -110,12 +110,13 @@
    return {action:'conflict',reason:'baja-local-no-verificada'};
   if(!remote||String(remote.record?.id)!==String(entry.id)||!Number.isFinite(Date.parse(remote.version)))
    return {action:'conflict',reason:'baja-central-no-verificada'};
-  // Production acceptance is limited to explicit new deletions of records
-  // with an acknowledged version after the server-authorized rollout fence.
-  // Old outbox entries never become writes merely by enabling the pilot.
+  // The rollout date gates the user's action. A newer explicit intent may
+  // target an older acknowledged edition. Never replay a blocked old entry.
   if(tombstoneNotBefore!==null){
    const cutoff=Date.parse(tombstoneNotBefore),created=Date.parse(entry.createdAt),deleted=Date.parse(entry.deletedAt),baseVersion=Date.parse(baseline?.version);
-   if(!Number.isFinite(cutoff)||!Number.isFinite(created)||!Number.isFinite(deleted)||!Number.isFinite(baseVersion)||created<cutoff||deleted<cutoff||baseVersion<cutoff||baseline?.uid!==uid||!entry.deletedRecord||json(entry.deletedRecord)!==json(baseline.record)||(!remote.deleted&&baseline.version!==remote.version))
+   if(!Number.isFinite(cutoff)||!Number.isFinite(created)||!Number.isFinite(deleted)||!Number.isFinite(baseVersion)||created<cutoff||deleted<cutoff||
+      (baseVersion<cutoff&&!remote.deleted&&entry.deleteIntentVersion!==2)||
+      baseline?.uid!==uid||!baseline.record||!entry.deletedRecord||json(entry.deletedRecord)!==json(baseline.record)||(!remote.deleted&&baseline.version!==remote.version))
     return {action:'conflict',reason:'baja-anterior-al-piloto-o-sin-confirmacion'};
   }
   const ancestor=baseline?.uid===uid?baseline.record:entry.preEditRecord;

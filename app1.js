@@ -79,7 +79,7 @@ function mcQueueTrackedDelete(tx,store,outbox,id){
    const prior=queued.result;
    if(prior&&prior.uid!==MC_ACCOUNT_ID){tx.abort();return}
    if(!before.result&&!prior)return; // Absence is never a deletion instruction.
-   const entry={...mcOutboxEntry(id),op:'delete',deletedAt:new Date().toISOString()};
+   const entry={...mcOutboxEntry(id),op:'delete',deleteIntentVersion:before.result?2:1,deletedAt:new Date().toISOString()};
    // Retain the last local value for recovery, and the first unsent
    // edit's ancestor for future conditional tombstone reconciliation.
    const deletedRecord=before.result||prior?.deletedRecord;
