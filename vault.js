@@ -26,7 +26,7 @@
  async function decryptBlob(e){const p=pass();if(!p)throw Error('Falta la clave de sincronización');const key=await derive(p,unb64(e.salt),e.iterations||180000),plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(e.iv)},key,unb64(e.ciphertext));return new Blob([plain],{type:e.mime||'image/webp'})}
  async function compress(blob){const bmp=await createImageBitmap(blob),maxW=480,maxH=720,scale=Math.min(1,maxW/bmp.width,maxH/bmp.height),w=Math.max(1,Math.round(bmp.width*scale)),h=Math.max(1,Math.round(bmp.height*scale)),c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(bmp,0,0,w,h);bmp.close?.();const out=await new Promise(res=>c.toBlob(b=>res(b),'image/webp',.78));if(out)return out;return new Promise(res=>c.toBlob(b=>res(b),'image/jpeg',.8))}
  async function fetchAndCompress(url){let b;try{const r=await fetch(url,{cache:'no-store'});if(!r.ok)throw Error('No se pudo descargar la portada ('+r.status+')');b=await r.blob()}catch(e){b=typeof mcPublicCoverBlob==='function'?await mcPublicCoverBlob(url):null;if(!b)throw e}if(!String(b.type).startsWith('image/'))throw Error('La dirección no devolvió una imagen');return compress(b)}
- async function cachePut(k,blob){await ensurePersistent();const c=await caches.open(userCache());await c.put(cacheUrl(k),new Response(blob,{headers:{'Content-Type':blob.type||'image/webp'}}));if(objectUrls.has(k)){URL.revokeObjectURL(objectUrls.get(k));objectUrls.delete(k)}}
+ async function cachePut(k,blob){await ensurePersistent();const c=await caches.open(userCache());await c.put(cacheUrl(k),new Response(blob,{headers:{'Content-Type':blob.type||'image/webp'}}));const id=userCache()+':'+k;if(objectUrls.has(id)){URL.revokeObjectURL(objectUrls.get(id));objectUrls.delete(id)}}
  async function cacheGet(k){
   const c=await caches.open(userCache()),r=await c.match(cacheUrl(k));
   if(r)return r.blob();
@@ -45,19 +45,63 @@
  function markWrite(){const a=history();a.push(Date.now());localStorage.setItem(HISTORY_KEY,JSON.stringify(a))}
  async function upload(k,blob){const t=token();if(!t)throw Error('Falta la credencial GitHub de escritura');if(!pass())throw Error('Falta la clave de sincronización');const h=history();if(h.length>=MAX_HOUR)throw Error(`Límite de seguridad: ${h.length} portadas sincronizadas en la última hora`);const gap=Date.now()-lastUploadAt;if(lastUploadAt&&gap<MIN_GAP_MS)await sleep(MIN_GAP_MS-gap);const env=await encryptBlob(blob),sha=await fileSha(k),body={message:'Guarda portada '+k,content:b64(enc.encode(JSON.stringify(env))),branch:BRANCH};if(sha)body.sha=sha;const r=await fetch(apiUrl(k),{method:'PUT',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+t,'X-GitHub-Api-Version':'2022-11-28','Content-Type':'application/json'},body:JSON.stringify(body)});if(!r.ok){let m='';try{m=(await r.json()).message}catch{}throw Error('No se pudo sincronizar la portada ('+r.status+'): '+m)}lastUploadAt=Date.now();markWrite();return true}
  async function remoteBlob(k){const r=await fetch(rawUrl(k)+'?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw Error('Portada central no disponible');return decryptBlob(await r.json())}
+ // Limit parallel reads when opening a whole series on a new device.
+ const waiting=[];
+ let active=0;
+ function sessionFor(uid){
+  for(const name of ['localStorage','sessionStorage']){
+   try{
+    const session=JSON.parse(window[name].getItem('mc_supabase_session_v1'));
+    if(session?.user?.id===uid&&session.access_token)return session;
+   }catch{}
+  }
+  return null;
+ }
+ async function privateImage(key,uid,hash){
+  if(active>=4)await new Promise(resolve=>waiting.push(resolve));
+  else active++;
+  try{
+   for(let attempt=0;attempt<2;attempt++){
+    if(attempt)await sleep(900);
+    const session=sessionFor(uid),cfg=window.MI_COMICOTECA_CLOUD,api=window.MCAutoCoversV4;
+    if(!session||!api||!cfg?.publishableKey||!/^https:\/\/[^/?#]+\/?$/.test(cfg.url)||DBN!=='comicteca-user-'+uid)continue;
+    let blob;
+    try{
+     blob=await api.getRemote({uid,key,session,cfg,fetcher:(url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(15000)})});
+    }catch{continue}
+    if(!blob)continue;
+    const proof=await api.integrity(blob);
+    if(proof.sha256!==hash||!sessionFor(uid)||MC_ACCOUNT_ID!==uid)break;
+    try{await api.putCache(uid,key,blob)}catch{/* The verified image can still be displayed without disk space. */}
+    return blob;
+   }
+   throw Error('No se pudo recuperar la portada de tu cuenta');
+  }finally{
+   const next=waiting.shift();
+   if(next)next();else active--;
+  }
+ }
  async function objectUrl(k,sourceUrl=''){
-   if(objectUrls.has(k))return objectUrls.get(k);
-   if(inflight.has(k))return inflight.get(k);
+   const scope=userCache(),id=scope+':'+k;
+   if(objectUrls.has(id))return objectUrls.get(id);
+   if(inflight.has(id))return inflight.get(id);
    const p=(async()=>{
-     let b=await cacheGet(k);
-     const src=String(sourceUrl||'').trim();
-     if(!b&&/^https?:\/\//i.test(src)){
-       try{b=await fetchAndCompress(src);await cachePut(k,b)}catch(e){console.warn('Recuperación desde fuente de portada',k,e)}
+     const hash=/^[a-zA-Z0-9_.-]{1,110}-([a-f0-9]{64})$/.exec(k)?.[1];
+     const uid=typeof MC_ACCOUNT_ID==='string'&&MC_ACCOUNT_ID;
+     let b=await cacheGet(k).catch(()=>null);
+     if(!b&&hash&&uid){
+       b=await privateImage(k,uid,hash);
+     }else if(!b){
+       const src=String(sourceUrl||'').trim();
+       if(/^https?:\/\//i.test(src)){
+         try{b=await fetchAndCompress(src);await cachePut(k,b)}catch(e){console.warn('Recuperación desde fuente de portada',k,e)}
+       }
+       if(!b){b=await remoteBlob(k);await cachePut(k,b)}
      }
-     if(!b){b=await remoteBlob(k);await cachePut(k,b)}
-     const u=URL.createObjectURL(b);objectUrls.set(k,u);inflight.delete(k);return u;
-   })().catch(e=>{inflight.delete(k);throw e});
-   inflight.set(k,p);return p;
+     if(scope!==userCache())throw Error('Cambio de cuenta');
+     const u=URL.createObjectURL(b);objectUrls.set(id,u);return u;
+   })().finally(()=>inflight.delete(id));
+   inflight.set(id,p);return p;
  }
  async function markLocal(comic,blob,sourceUrl,beforeSave){
   // Assign immutable local keys even while pilot authorization is pending.
@@ -82,6 +126,7 @@
  async function syncPending(limit=30,onProgress){if(!pass()||!token())throw Error('Carga la clave y la credencial GitHub en Sincronizar');const rows=(await allStore('comics')).filter(x=>x.coverKey&&x.coverSyncPending===true),batch=rows.slice(0,Math.max(1,Math.min(Number(limit)||30,60)));let done=0,errors=0;const prev=!!window.__mcCoverBatchRunning;window.__mcCoverBatchRunning=true;try{for(const x of batch){try{await syncOne(x);done++}catch(e){console.warn('Sync cover',x.id,e);errors++;if(String(e?.message||e).includes('Límite de seguridad'))break}onProgress?.({done,errors,total:batch.length,remaining:Math.max(0,rows.length-done-errors)})}}finally{window.__mcCoverBatchRunning=prev;setTimeout(()=>window.CloudSync?.schedule?.(),250)}return{done,errors,total:batch.length,remaining:Math.max(0,rows.length-done-errors)}}
  async function pendingCount(){return(await allStore('comics')).filter(x=>x.coverKey&&x.coverSyncPending===true).length}
  async function hydrate(root=document){
+  if(!root)return;
   const slots=[...root.querySelectorAll('.mc-cover-slot[data-cover-key]:not([data-loading])')];
   for(const el of slots){
    el.dataset.loading='1';
@@ -90,12 +135,25 @@
     if(!el.isConnected)return;
     const im=document.createElement('img');
     im.className=el.className.replace(/\\bmc-cover-slot\\b/g,'').replace(/\\bcoverph\\b/g,'').trim();
-    im.src=u;im.alt='Portada';im.loading='lazy';im.decoding='async';
-    im.onerror=()=>{if(im.isConnected){const fallback=document.createElement('div');fallback.className='mc-cover-slot coverph';fallback.dataset.coverKey=k;fallback.dataset.coverSource=src;fallback.textContent='Portada no disponible · Reintentar';fallback.style.cursor='pointer';fallback.addEventListener('click',e=>{e.stopPropagation();delete fallback.dataset.loading;hydrate(fallback.parentElement)});im.replaceWith(fallback)}};
-    el.replaceWith(im);
+    im.alt='Portada';im.loading='lazy';im.decoding='async';
+    im.onerror=async()=>{
+     if(!im.isConnected)return;
+     const id=userCache()+':'+k;
+     if(objectUrls.get(id)===u){
+      objectUrls.delete(id);URL.revokeObjectURL(u);
+      // Do not discard an unsynced local original. Only evict proven corrupt bytes.
+      const hash=/-([a-f0-9]{64})$/.exec(k)?.[1];
+      if(hash)try{
+       const cache=await caches.open(userCache()),response=await cache.match(cacheUrl(k));
+       if(response&&await window.MCSyncV2CoverIntegrity.sha256(await response.blob())!==hash)await cache.delete(cacheUrl(k));
+      }catch{}
+     }
+     if(im.isConnected){const fallback=document.createElement('div');fallback.className='mc-cover-slot coverph';fallback.dataset.coverKey=k;fallback.dataset.coverSource=src;fallback.dataset.loading='failed';fallback.textContent='Reintentar portada';fallback.style.cursor='pointer';fallback.addEventListener('click',e=>{e.stopPropagation();delete fallback.dataset.loading;hydrate(fallback.parentElement)});im.replaceWith(fallback)}};
+    im.src=u;el.replaceWith(im);
    }).catch(e=>{
     if(!el.isConnected)return;
-    el.textContent='Portada no disponible · Reintentar';
+    el.dataset.loading='failed';
+    el.textContent='Reintentar portada';
     el.title=String(e?.message||'Comprueba la clave de sincronización y la disponibilidad de la imagen');
     el.classList.add('coverph');
     el.style.cursor='pointer';
@@ -104,6 +162,10 @@
   }
  }
 
+ window.addEventListener('online',()=>{
+  document.querySelectorAll('.mc-cover-slot[data-loading=failed]').forEach(el=>delete el.dataset.loading);
+  hydrate();
+ });
  // A downloaded binary may arrive after an identical metadata row was
  // already rendered. Retry just the affected placeholders, not the form.
  window.addEventListener('mc-private-covers-recovered',event=>{
