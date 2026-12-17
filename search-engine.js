@@ -101,7 +101,7 @@ function mcMergeCatalog(rows,books){
   const r=out[i];
   if((mcGcdId(r)&&b.gcdId&&mcGcdId(r)!==b.gcdId)||(r.isbn&&b.isbn&&mcSECode(r.isbn)!==mcSECode(b.isbn)))continue;
   const next={...r};
-  for(const [k,v] of Object.entries(b))if(v&&!next[k]&&k!=='id')next[k]=v;
+  for(const [k,v] of Object.entries(b))if(v&&(!next[k]||next[k]==='-1'||(k==='format'&&next[k]==='was ongoing series'))&&k!=='id')next[k]=v;
   out[i]=next;
  }
  return out;
@@ -295,7 +295,7 @@ const mcRoles={
  artist:['Dibujo','dibujante','dibujantes','pencils','penciller'],
  cover_artist:['Portada','portadista','coverArtist'],
  inker:['Tinta','entintador','inks'],colorist:['Color','colorista','colors'],
- translator:['Traducción','traductor','translation']
+ translator:['Traducción','traductor','translation'],letterer:['Rotulación','rotulista','letters']
 };
 function mcNames(v){
  const names=[v].flat(2).map(p=>typeof p==='string'?p:p?.name).filter(p=>typeof p==='string').map(p=>p.trim()).filter(p=>p&&!/^(?:\?|[-–]|-1|null|none|undefined|nan|n\/a)$/i.test(p));

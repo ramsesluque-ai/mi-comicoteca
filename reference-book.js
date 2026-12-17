@@ -22,7 +22,7 @@
  function credits(x){
   const a={...x.authors,cover:x.authors?.cover_artist||x.authors?.cover||x.authors?.portadista};
   if(typeof a==='string'||Array.isArray(a))return String(a);
-  return join([['cover','Portada'],['translator','Traducción'],['unspecified','Autores']].map(([k,l])=>a[k]&&String(a[k]).trim()?l+' — '+a[k]:''));
+  return join([['cover','Portada'],['translator','Traducción'],['letterer','Rotulación'],['unspecified','Autores']].map(([k,l])=>a[k]&&String(a[k]).trim()?l+' — '+a[k]:''));
  }
  function build(groups,title,owner,images){
   const pages=[],toc=chunks(groups,18);
@@ -71,39 +71,39 @@
  @page{size:A4;margin:0}
  *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
  body{background:#273444;margin:0;color:#14253b;font:11pt Georgia,serif}
- section{margin:6mm auto;position:relative;background:#fffcf5;width:210mm;height:296.8mm;padding:16mm 17mm;overflow:hidden;break-after:page}
+ section{margin:6mm auto;position:relative;background:#fbfdff;width:210mm;height:296.8mm;padding:16mm 17mm;overflow:hidden;break-after:page}
  section:last-child{break-after:auto}
- .line,footer,small,.meta{font: bold 9pt Arial,sans-serif;letter-spacing:1px;color:#944126}
+ .line,footer,small,.meta{font: bold 9pt Arial,sans-serif;letter-spacing:1px;color:#075ba5}
  .line{border-top:1mm solid;padding-top:4mm}
  footer{position:absolute;bottom:10mm;left:17mm;right:17mm;border-top:0.3mm solid;padding-top:3mm;display:flex;justify-content:space-between}
  h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
  h1{font-size:36pt;line-height:1.04;margin:16mm 0 5mm}
  h2{font-size:23pt;line-height:1.1;margin:6mm 0 3mm;max-height:18mm;overflow:hidden}
  .meta{height:10mm;overflow:hidden}
- .cover{background:#11283c;color:#fff9eb}
- .cover .line,.cover footer,.cover h3{color:#f7c887}
+ .cover{background:linear-gradient(145deg,#041e44,#084586 62%,#062855);color:#f6fbff}
+ .cover .line,.cover footer,.cover h3{color:#84ceff}
  .cover p{font-size:18pt;font-style:italic}
- .gallery{position:absolute;top:123mm;left:17mm;right:17mm;height:112mm;display:flex;gap:4mm;align-items:center;justify-content:center;border-block:1px solid #f7c887}
+ .gallery{position:absolute;top:123mm;left:17mm;right:17mm;height:112mm;display:flex;gap:4mm;align-items:center;justify-content:center;border-block:1px solid #84ceff}
  .gallery img{min-width:0;height:100mm;object-fit:contain}
  .gallery strong{font:italic 48pt Georgia}
  .cover h3{position:absolute;bottom:34mm;font:14pt Georgia}
- .guide{display:flex;justify-content:space-between;font:11pt/9mm Georgia;border-bottom:1px dotted #988876;height:9mm;overflow:hidden}
- .index{height:12mm;display:flex;gap:5mm;align-items:center;border-bottom:1px solid #d5c9b9;font-size:12pt}
+ .guide{display:flex;justify-content:space-between;font:11pt/9mm Georgia;border-bottom:1px dotted #87afd5;height:9mm;overflow:hidden}
+ .index{height:12mm;display:flex;gap:5mm;align-items:center;border-bottom:1px solid #c9dded;font-size:12pt}
  .index div{flex:1;min-width:0}
  .index b,.index small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
- .index i{color:#944126}
+ .index i{color:#075ba5}
  .guide span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160mm}
- article{border-top:1px solid #c8bba6;padding-top:4mm}
+ article{border-top:1px solid #b5d3eb;padding-top:4mm}
  article>div{max-height:210mm;overflow:hidden}
  .data{display:grid;grid-template-columns:66mm 1fr;gap:8mm;align-items:start}
  aside img,.type{width:66mm;height:102mm;object-fit:contain;object-position:top left;display:block}
- .type{background:#e8e4d7;display:grid;place-items:center;font:italic 30pt Georgia;color:#944126;overflow:hidden}
- .team+.team{margin-top:4mm;border-top:1px solid #ddcdbc;padding-top:3mm}
+ .type{background:#e0edfa;display:grid;place-items:center;font:italic 30pt Georgia;color:#075ba5;overflow:hidden}
+ .team+.team{margin-top:4mm;border-top:1px solid #bcd6ee;padding-top:3mm}
  .team small{font-size:8.5pt;letter-spacing:.3px}
  article h3{font-size:14pt;margin:1.6mm 0 2mm}
  dl{margin:0;display:grid;grid-template-columns:23mm 1fr;font:10.5pt/1.38 Arial;overflow-wrap:anywhere}
- dt{font-weight:bold;color:#526278}dd{margin:0}
- .facts{background:#f0e9dc;padding:3mm;margin:4mm 0 5mm;font:10pt/1.45 Arial}
+ dt{font-weight:bold;color:#14588b}dd{margin:0}
+ .facts{border-left:1mm solid #167bc3;background:#e2f1ff;padding:3mm;margin:4mm 0 5mm;font:9.5pt/1.4 Arial}
  .plot p{font:12pt/1.32 Georgia;margin:2.5mm 0;overflow-wrap:anywhere}
  .plot b{font: bold 11pt/1.3 Georgia;display:block;margin-bottom:1mm}
  @media print{body{background:white}section{margin:0;zoom:1!important}}
