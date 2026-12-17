@@ -1,0 +1,124 @@
+'use strict';
+(()=>{
+ const join=a=>a.filter(v=>v!=null&&String(v).trim()).join(' · ');
+ const chunks=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,i*n+n));
+ const pad=i=>String(i).padStart(2,'0');
+ const date=()=>new Date().toLocaleDateString('es-ES',{month:'long',year:'numeric'});
+ async function art(x,signal){
+  let src='';
+  if(x.coverKey)try{src=await CoverVault.objectUrl(x.coverKey,x.coverUrl)}catch{}
+  src=src||MCEditions.source(x);
+  if(!/^(https?:|blob:|data:image\/|\/[^/])/.test(src))return '';
+  const img=new Image();img.referrerPolicy='no-referrer';
+  try{
+   return await new Promise(resolve=>{
+    const finish=ok=>{clearTimeout(timer);signal.removeEventListener('abort',cancel);resolve(ok?src:'')};
+    const cancel=()=>{img.src='';finish(false)};
+    const timer=setTimeout(cancel,9000);signal.addEventListener('abort',cancel,{once:true});
+    img.onload=()=>finish(true);img.onerror=()=>finish(false);img.src=src;
+   });
+  }catch{return ''}
+ }
+ function credits(x){
+  const a=x.authors||{};
+  if(typeof a==='string'||Array.isArray(a))return String(a);
+  return join([['writer','Guion'],['artist','Dibujo'],['inker','Tinta'],['colorist','Color'],['cover','Portada'],['translator','Traducción'],['unspecified','Autores']].map(([k,l])=>a[k]&&String(a[k]).trim()?l+' — '+a[k]:''));
+ }
+ function build(groups,title,owner,images){
+  const pages=[],toc=chunks(groups,18);
+  let page=2+toc.length;
+  const chapters=groups.map((g,i)=>{
+   const parts=chunks(g.valid,3),start=page;page+=parts.length;
+   return {g,i,parts,start};
+  });
+  const image=x=>images.get(x)?'<img referrerpolicy="no-referrer" src="'+esc(images.get(x))+'" alt="">':'<div class="type">'+esc(MCEditions.number(x)||'I')+'</div>';
+  const total=groups.reduce((n,g)=>n+g.valid.length,0);
+  const featured=groups.flatMap(g=>g.valid).filter(x=>images.get(x)).slice(0,3);
+  const sheet=(body,cl='')=>pages.push('<section class="'+cl+'">'+body+'<footer><span>MI COMICTECA &nbsp; / &nbsp; '+esc(date())+'</span><b>'+pad(pages.length+1)+'</b></footer></section>');
+  sheet('<div class="line">ARCHIVO PERSONAL &nbsp; / &nbsp; CATÁLOGO ILUSTRADO</div><h1>'+esc(title)+'</h1><p>'+esc(owner)+'</p><div class="gallery">'+(featured.length?featured.map(image).join(''):'<strong>Ex libris</strong>')+'</div><h3>'+groups.length+(groups.length===1?' colección':' colecciones')+' &nbsp; / &nbsp; '+total+(total===1?' ejemplar':' ejemplares')+'</h3>','cover');
+  let offset=0;
+  const guide=groups.length===1&&total<=60?'<h3 style="margin:10mm 0 4mm">Localizador de ejemplares</h3>'+chunks(groups[0].valid,3).map((part,i)=>'<div class="guide"><span>'+esc(join(part.map(x=>MCEditions.number(x)?'N.º '+MCEditions.number(x):x.title)))+'</span><b>'+pad(i+3)+'</b></div>').join(''):'';
+  toc.forEach(part=>{
+   sheet('<div class="line">GUÍA DE CONSULTA &nbsp; / &nbsp; '+total+' EJEMPLARES</div><h2>Índice de colecciones</h2>'+part.map(g=>{
+    const c=chapters[offset++];
+    return '<div class="index"><i>'+pad(c.i+1)+'</i><div><b>'+esc(g.name)+'</b><small>'+esc(g.meta)+'</small></div><strong>'+pad(c.start)+'</strong></div>';
+   }).join('')+guide);
+  });
+  for(const {g,i,parts} of chapters)parts.forEach((items,j)=>{
+   const heading='<div class="line">COLECCIÓN '+pad(i+1)+' &nbsp; / &nbsp; '+g.valid.length+' EJEMPLARES &nbsp; / &nbsp; '+(j+1)+' DE '+parts.length+'</div><h2>'+esc(g.name)+'</h2><p class="meta">'+esc(g.meta)+'</p>';
+   sheet(heading+items.map(x=>{
+    const n=MCEditions.number(x),title=x.title||x.subtitle||g.name;
+    const description=String(x.synopsis||'').trim();
+    const extract=description.length>155?description.slice(0,152).replace(/\s+\S*$/,'')+'…':description;
+    return '<article><aside>'+image(x)+'</aside><div><small>'+esc(join([n?'N.º '+n:'Tomo',x.publicationDate,x.edition]))+'</small><h3>'+esc(title)+'</h3><p>'+esc(join([x.title&&x.subtitle,x.arc,x.format,x.pages&&x.pages+' págs.',x.color]))+'</p><p class="authors">'+esc(credits(x))+'</p><p>'+esc(extract)+'</p><p>'+esc(join([x.isbn&&'ISBN '+x.isbn,x.legalDeposit&&'D. L. '+x.legalDeposit]))+'</p></div></article>';
+   }).join(''));
+  });
+  return '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+esc(title)+'</title><style>'+style+'</style><body>'+pages.join('')+'</body></html>';
+ }
+ const style=`
+ @page{size:A4;margin:0}
+ *{box-sizing:border-box;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body{background:#273444;margin:0;color:#14253b;font:11pt Georgia,serif}
+ section{margin:6mm auto;position:relative;background:#fffcf5;width:210mm;height:296.8mm;padding:16mm 17mm;overflow:hidden;break-after:page}
+ section:last-child{break-after:auto}
+ .line,footer,small,.meta{font: bold 9pt Arial,sans-serif;letter-spacing:1px;color:#944126}
+ .line{border-top:1mm solid;padding-top:4mm}
+ footer{position:absolute;bottom:10mm;left:17mm;right:17mm;border-top:0.3mm solid;padding-top:3mm;display:flex;justify-content:space-between}
+ h1,h2,h3,p{margin:0;overflow-wrap:anywhere}
+ h1{font-size:36pt;line-height:1.04;margin:16mm 0 5mm}
+ h2{font-size:23pt;line-height:1.1;margin:6mm 0 3mm;max-height:18mm;overflow:hidden}
+ .meta{height:10mm;overflow:hidden}
+ .cover{background:#11283c;color:#fff9eb}
+ .cover .line,.cover footer,.cover h3{color:#f7c887}
+ .cover p{font-size:18pt;font-style:italic}
+ .gallery{position:absolute;top:123mm;left:17mm;right:17mm;height:112mm;display:flex;gap:4mm;align-items:center;justify-content:center;border-block:1px solid #f7c887}
+ .gallery img{min-width:0;height:100mm;object-fit:contain}
+ .gallery strong{font:italic 48pt Georgia}
+ .cover h3{position:absolute;bottom:34mm;font:14pt Georgia}
+ .guide{display:flex;justify-content:space-between;font:11pt/9mm Georgia;border-bottom:1px dotted #988876;height:9mm;overflow:hidden}
+ .index{height:12mm;display:flex;gap:5mm;align-items:center;border-bottom:1px solid #d5c9b9;font-size:12pt}
+ .index div{flex:1;min-width:0}
+ .index b,.index small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .index i{color:#944126}
+ article{display:grid;grid-template-columns:42mm 1fr;gap:7mm;align-items:center;height:70mm;border-top:1px solid #c8bba6}
+ article>div{max-height:64mm;overflow:hidden}
+ aside img,.type{width:42mm;height:62mm;object-fit:contain}
+ .type{background:#e8e4d7;display:grid;place-items:center;font:italic 30pt Georgia;color:#944126;overflow:hidden}
+ article h3{font-size:16pt;margin:2mm 0}
+ article p{font:10pt/1.35 Arial;color:#374554;margin:1.5mm 0}
+ article .authors{font:italic 11pt/1.25 Georgia}
+ @media print{body{background:white}section{margin:0;zoom:1!important}}
+ `;
+ async function prepare(groups,title,owner){
+  const dlg=document.createElement('dialog'),controller=new AbortController();
+  dlg.id='mcProof';dlg.setAttribute('aria-label','Prueba de imprenta');
+  dlg.innerHTML='<header><b>Prueba de imprenta</b><button class="btn primary" disabled>Imprimir / Guardar PDF</button><button class="btn">Volver</button></header><p role="status"></p><iframe hidden title="Libro" sandbox="allow-same-origin allow-modals"></iframe>';
+  const [print,close]=dlg.querySelectorAll('button'),frame=dlg.querySelector('iframe'),status=dlg.querySelector('p');
+  const fit=()=>frame.contentDocument?.querySelectorAll('section').forEach(el=>el.style.zoom=Math.min(1,frame.clientWidth/810));
+  close.onclick=()=>dlg.close();dlg.onclose=()=>{controller.abort();window.removeEventListener('resize',fit);dlg.remove()};
+  document.body.append(dlg);dlg.showModal();
+  const items=groups.flatMap(g=>g.valid),images=new Map();let cursor=0,done=0;
+  status.textContent='Preparando '+items.length+' fichas…';
+  async function load(){
+   while(cursor<items.length&&!controller.signal.aborted){
+    const x=items[cursor++];const src=await art(x,controller.signal);
+    if(src)images.set(x,src);
+    status.textContent='Preparando fichas · '+(++done)+' de '+items.length;
+   }
+  }
+  try{
+   await Promise.all(Array.from({length:5},load));
+   if(controller.signal.aborted)return;
+   frame.onload=()=>{
+    if(!dlg.open)return;
+    frame.hidden=false;fit();window.addEventListener('resize',fit);
+    const doc=frame.contentDocument;
+    const clipped=[...doc.querySelectorAll('article>div,h2,.meta')].filter(el=>el.scrollHeight>el.clientHeight+1).length;
+    status.textContent=doc.querySelectorAll('section').length+' páginas · '+images.size+' portadas de '+items.length+'. '+(clipped?clipped+' bloques de texto recortados. Revisa antes de imprimir. ':'')+'Elige «Guardar como PDF» en A4, sin márgenes ni encabezados, con gráficos de fondo.';
+    print.disabled=false;print.onclick=()=>frame.contentWindow.print();
+   };
+   frame.srcdoc=build(groups,title,owner,images);
+  }catch{status.textContent='No se pudo preparar el libro. Prueba con una selección más pequeña.'}
+ }
+ window.MCBook={prepare,build};
+})();

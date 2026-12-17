@@ -59,6 +59,7 @@
  }
  window.addEventListener('click',activate,true);
  window.addEventListener('keydown',e=>{
+  if(document.getElementById('mcWall'))return;
   if(document.getElementById('mcStudio')){
    if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();document.getElementById('mcStudio').close()}
    return;
@@ -115,7 +116,7 @@
     <button data-act="suggest">Zonas típicas</button><button data-act="undo">Deshacer</button><button data-act="clear">Limpiar</button></div>
    <div class="viewport"><div class="surface"><img referrerpolicy="no-referrer" alt="Portada ampliada"><canvas hidden class="art"></canvas><canvas hidden class="mask"></canvas></div></div>
    <p role="status" class="hint">Cargando portada…</p>
-   <footer><button data-act="issue" hidden>Abrir ficha</button><button data-act="original">Ver original</button><button data-act="save">Descargar portada</button>
+   <footer><button data-act="issue" hidden>Abrir ficha</button><button data-act="wall" hidden>Fondo de pantalla</button><button data-act="original">Ver original</button><button data-act="save">Descargar portada</button>
     <a hidden target="_blank" rel="noopener noreferrer">Abrir original ↗</a><button data-act="local" hidden>Usar archivo</button><input type="file" accept="image/png,image/webp,image/jpeg" hidden>
     <button data-act="edit" class="primary">Crear póster</button>
     <button data-act="apply" class="primary">Quitar textos</button><button data-act="back">Ajustar zonas</button>
@@ -139,6 +140,7 @@
    for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],back:['preview'],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
     btn(a).hidden=!states.includes(next);
    }
+   btn('wall').hidden=sample||!ready||window.MCEditions?.phase!==3||!['view','preview'].includes(next);
    btn('issue').hidden=!issue||next!=='view';
    for(const a of ['edit','save'])btn(a).disabled=!ready;
    hint.textContent=message;
@@ -221,6 +223,7 @@
   dlg.onclick=async e=>{
    const action=e.target.dataset.act;
    try{
+    if(action==='wall'&&!sample&&ready&&window.MCEditions?.phase===3)MCWallpaper.open(mode==='preview'?art:pic);
     if(action==='issue'&&issue){dlg.close();issue.click();return}
     if(action==='close')dlg.close();
     if(action==='fit'||action==='plus'||action==='minus'){

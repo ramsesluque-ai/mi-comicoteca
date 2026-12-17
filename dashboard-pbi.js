@@ -219,13 +219,13 @@
     const pubs=countBy(scoped,x=>x.publisher),characters=countBy(scoped,characterName),universes=countBy(scoped,universeName),authors=countMulti(scoped,['writer','writers','script','author','authors','artist','artists','penciller']),decades=countBy(scoped,x=>yearBand(x.startYear||x.year));
     const recent=[...purchases].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).slice(0,6),progress=cs.filter(x=>x.missing>0).sort((a,b)=>a.missing-b.missing||b.have-a.have||String(a.key).localeCompare(String(b.key)));
     const noCover=inc.filter(x=>!(x.coverKey||x.cover||x.coverUrl||x.image||x.imageUrl)).length,noIsbn=inc.filter(x=>!(x.isbn||x.ISBN)).length,lowQuality=inc.filter(x=>String(x.quality||'').toLowerCase().includes('baj')||String(x.condition||'').toLowerCase().includes('poor')).length;
-    return head('Dashboard','Centro de control interactivo de tu comicoteca.',`<button class="btn primary" onclick="editComic()">+ Añadir cómic</button>`)+`<div class="pbi-shell">
+    return head('Dashboard','Centro de control interactivo de tu comicoteca.',`${window.MCEditions?.phase>=2?'<button class="btn" onclick="MCEditions.open(true)">Libro de colección</button>':''}<button class="btn primary" onclick="editComic()">+ Añadir cómic</button>`)+`<div class="pbi-shell">
       <div class="pbi-kpis">
         <button onclick="PbiDashboard.goto('catalog','In Collection')"><span>En colección</span><b>${fmt(inc.length)}</b><small>Cómics registrados</small></button>
         <button onclick="PbiDashboard.goto('wishlist')"><span>Wishlist</span><b>${fmt(wish.length)}</b><small>Pendientes / deseados</small></button>
         <button onclick="PbiDashboard.goto('series')"><span>Colecciones</span><b>${fmt(cs.length)}</b><small>${fmt(complete)} completas · ${fmt(incomplete)} incompletas · ${fmt(incomplete)} con números en wishlist</small></button>
         <button onclick="PbiDashboard.goto('series')"><span>Completitud</span><b>${fmt(complete)} / ${fmt(cs.length)}</b><small>${pct}% de colecciones sin números pendientes en wishlist</small></button>
-        <div><span>Valor estimado</span><b>${money(estimated)}</b><small>Valor registrado</small></div>
+        ${window.MCEditions?MCEditions.summary(inc):money(estimated)}
         <button onclick="PbiDashboard.goto('purchases')"><span>Compras del mes</span><b>${fmt(monthPurchases.length)}</b><small>${money(monthSpend)} este mes</small></button>
       </div>
       ${magazineBanner()}
