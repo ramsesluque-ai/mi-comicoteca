@@ -22,13 +22,13 @@
  function credits(x){
   const a={...x.authors,cover:x.authors?.cover_artist||x.authors?.cover||x.authors?.portadista};
   if(typeof a==='string'||Array.isArray(a))return String(a);
-  return join([['inker','Tinta'],['colorist','Color'],['cover','Portada'],['translator','Traducción'],['unspecified','Autores']].map(([k,l])=>a[k]&&String(a[k]).trim()?l+' — '+a[k]:''));
+  return join([['cover','Portada'],['translator','Traducción'],['unspecified','Autores']].map(([k,l])=>a[k]&&String(a[k]).trim()?l+' — '+a[k]:''));
  }
  function build(groups,title,owner,images){
   const pages=[],toc=chunks(groups,18);
   let page=2+toc.length;
   const chapters=groups.map((g,i)=>{
-   const parts=chunks(g.valid,2),start=page;page+=parts.length;
+   const parts=chunks(g.valid,1),start=page;page+=parts.length;
    return {g,i,parts,start};
   });
   const image=x=>images.get(x)?'<img referrerpolicy="no-referrer" src="'+esc(images.get(x))+'" alt="">':'<div class="type">'+esc(MCEditions.number(x)||'I')+'</div>';
@@ -37,7 +37,7 @@
   const sheet=(body,cl='')=>pages.push('<section class="'+cl+'">'+body+'<footer><span>MI COMICTECA &nbsp; / &nbsp; '+esc(date())+'</span><b>'+pad(pages.length+1)+'</b></footer></section>');
   sheet('<div class="line">ARCHIVO PERSONAL &nbsp; / &nbsp; CATÁLOGO ILUSTRADO</div><h1>'+esc(title)+'</h1><p>'+esc(owner)+'</p><div class="gallery">'+(featured.length?featured.map(image).join(''):'<strong>Ex libris</strong>')+'</div><h3>'+groups.length+(groups.length===1?' colección':' colecciones')+' &nbsp; / &nbsp; '+total+(total===1?' ejemplar':' ejemplares')+'</h3>','cover');
   let offset=0;
-  const guide=groups.length===1&&total<=40?'<h3 style="margin:10mm 0 4mm">Localizador de ejemplares</h3>'+chunks(groups[0].valid,2).map((part,i)=>'<div class="guide"><span>'+esc(join(part.map(x=>MCEditions.number(x)?'N.º '+MCEditions.number(x):x.title)))+'</span><b>'+pad(i+3)+'</b></div>').join(''):'';
+  const guide=groups.length===1&&total<=20?'<h3 style="margin:10mm 0 4mm">Localizador de ejemplares</h3>'+chunks(groups[0].valid,1).map((part,i)=>'<div class="guide"><span>'+esc(join([MCEditions.number(part[0])&&'N.º '+MCEditions.number(part[0]),part[0].title]))+'</span><b>'+pad(i+3)+'</b></div>').join(''):'';
   toc.forEach(part=>{
    sheet('<div class="line">GUÍA DE CONSULTA &nbsp; / &nbsp; '+total+' EJEMPLARES</div><h2>Índice de colecciones</h2>'+part.map(g=>{
     const c=chapters[offset++];
@@ -45,17 +45,24 @@
    }).join('')+guide);
   });
   for(const {g,i,parts} of chapters)parts.forEach((items,j)=>{
-   const heading='<div class="line">COLECCIÓN '+pad(i+1)+' &nbsp; / &nbsp; '+g.valid.length+' EJEMPLARES &nbsp; / &nbsp; '+(j+1)+' DE '+parts.length+'</div><h2>'+esc(g.name)+'</h2><p class="meta">'+esc(g.meta)+'</p>';
+   const heading='<div class="line">COLECCIÓN '+pad(i+1)+' &nbsp; / &nbsp; '+g.valid.length+' EJEMPLARES &nbsp; / &nbsp; '+(j+1)+' DE '+parts.length+'</div><h2>'+esc(join([g.name,MCEditions.number(items[0])&&'N.º '+MCEditions.number(items[0])]))+'</h2><p class="meta">'+esc(g.meta)+'</p>';
    sheet(heading+items.map(x=>{
     const n=MCEditions.number(x),title=x.title||x.subtitle||g.name;
     const info=MCEditions.bibliography(x);
-    const description=info.synopsis;
-    const extract=description.length>285?description.slice(0,282).replace(/\s+\S*$/,'')+'…':description;
-    const roles=(writer,artist)=>'<p class="roles"><b>Guion</b> '+esc(writer)+'<br><b>Dibujo</b> '+esc(artist)+'</p>';
-    const stories=Array.isArray(x.bookStories)&&x.bookStories.length?x.bookStories:null;
-    const byline=stories?stories.map(s=>'<p class="story">'+esc(s.source)+'</p>'+roles(s.writer,s.artist)).join(''):roles(info.writer,info.artist);
-    const extra=credits(x),technical=join([x.title&&x.subtitle,x.arc,x.format,x.pages&&x.pages+' págs.',x.color,x.isbn&&'ISBN '+x.isbn,x.legalDeposit&&'D. L. '+x.legalDeposit]);
-    return '<article><aside>'+image(x)+'</aside><div><small>'+esc(join([n?'N.º '+n:'Tomo',info.published,x.edition]))+'</small><h3>'+esc(title)+'</h3>'+byline+(extra?'<p class="authors">'+esc(extra)+'</p>':'')+(extract?'<p class="syn"><b>Sinopsis</b> '+esc(extract)+'</p>':'')+'<p class="tech">'+esc(technical)+'</p></div></article>';
+    const stories=Array.isArray(x.bookStories)&&x.bookStories.length?x.bookStories:[{...info,title,plot:info.synopsis}];
+    const byline=stories.map((t,k)=>{
+     const r=t===stories[0]&&!x.bookStories?.length?info:MCEditions.bibliography(t);
+     const roles=[['Guion',r.writer],['Dibujo',r.artist],['Tinta',r.inker],['Colorista',info.mono?'Blanco y negro':r.colorist]];
+     return '<div class="team"><small>'+pad(k+1)+' &nbsp; '+esc(t.source||'Equipo creativo')+'</small><h3>'+esc(t.title||title)+'</h3><dl>'+roles.filter(([,v])=>v).map(([role,person])=>'<dt>'+role+'</dt><dd>'+esc(person)+'</dd>').join('')+'</dl></div>';
+    }).join('');
+    const plot=stories.map((t,k)=>{
+     const description=String(t.plot||t.synopsis||'').trim();
+     const limit=stories.length===1?850:375;
+     const extract=description.length>limit?description.slice(0,limit-3).replace(/\s+\S*$/,'')+'…':description;
+     return '<p>'+(stories.length>1?'<b>'+pad(k+1)+' &nbsp; '+esc(t.title)+'</b>':'')+esc(extract)+'</p>';
+    }).join('');
+    const technical=join([x.edition,x.title&&x.subtitle,x.arc,x.format,x.pages&&x.pages+' págs.',x.color,x.isbn&&'ISBN '+x.isbn,x.legalDeposit&&'D. L. '+x.legalDeposit]);
+    return '<article><div><div class="data"><aside>'+image(x)+'</aside><div>'+byline+'</div></div><div class="facts"><strong>Publicación &nbsp; '+esc(info.published)+'</strong> &nbsp; '+esc(technical)+'<div>'+esc(credits(x))+'</div></div><div class="plot"><small>ARGUMENTO</small>'+plot+'</div></div></article>';
    }).join(''));
   });
   return '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+esc(title)+'</title><style>'+style+'</style><body>'+pages.join('')+'</body></html>';
@@ -85,21 +92,24 @@
  .index div{flex:1;min-width:0}
  .index b,.index small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
  .index i{color:#944126}
- article{display:grid;grid-template-columns:53mm 1fr;gap:7mm;align-items:center;height:104mm;border-top:1px solid #c8bba6}
- article>div{max-height:101mm;overflow:hidden}
- aside img,.type{width:53mm;height:81mm;object-fit:contain}
+ .guide span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:160mm}
+ article{border-top:1px solid #c8bba6;padding-top:4mm}
+ article>div{max-height:210mm;overflow:hidden}
+ .data{display:grid;grid-template-columns:66mm 1fr;gap:8mm;align-items:start}
+ aside img,.type{width:66mm;height:102mm;object-fit:contain;object-position:top left;display:block}
  .type{background:#e8e4d7;display:grid;place-items:center;font:italic 30pt Georgia;color:#944126;overflow:hidden}
- article h3{font-size:16pt;margin:2mm 0}
- article p{font:10pt/1.35 Arial;color:#374554;margin:1.5mm 0}
- article .roles b,article .syn b{color:#8e402b;margin-right:1mm}
- article .story{font: bold 10pt Georgia;color:#884024;margin-bottom:0}
- article .roles{margin-top:0}
- article .syn{font:11pt/1.26 Georgia;margin:2.5mm 0}
- article .tech{font-size:9pt;color:#405067}
- article .authors{font:italic 11pt/1.25 Georgia}
+ .team+.team{margin-top:4mm;border-top:1px solid #ddcdbc;padding-top:3mm}
+ .team small{font-size:8.5pt;letter-spacing:.3px}
+ article h3{font-size:14pt;margin:1.6mm 0 2mm}
+ dl{margin:0;display:grid;grid-template-columns:23mm 1fr;font:10.5pt/1.38 Arial;overflow-wrap:anywhere}
+ dt{font-weight:bold;color:#526278}dd{margin:0}
+ .facts{background:#f0e9dc;padding:3mm;margin:4mm 0 5mm;font:10pt/1.45 Arial}
+ .plot p{font:12pt/1.32 Georgia;margin:2.5mm 0;overflow-wrap:anywhere}
+ .plot b{font: bold 11pt/1.3 Georgia;display:block;margin-bottom:1mm}
  @media print{body{background:white}section{margin:0;zoom:1!important}}
  `;
  async function prepare(groups,title,owner){
+  if(!groups.length||groups.some(g=>!g.valid.length||g.items.length!==g.valid.length))return;
   const dlg=document.createElement('dialog'),controller=new AbortController();
   dlg.id='mcProof';dlg.setAttribute('aria-label','Prueba de imprenta');
   dlg.innerHTML='<header><b>Prueba de imprenta</b><button class="btn primary" disabled>Imprimir / Guardar PDF</button><button class="btn">Volver</button></header><p role="status"></p><iframe hidden title="Libro" sandbox="allow-same-origin allow-modals"></iframe>';

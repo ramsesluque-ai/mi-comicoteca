@@ -16,23 +16,39 @@ test('Only compare matched positive prices and estimates in cents',()=>{
 });
 test('Book omits wishlist, incomplete issues and personal data, paginates without covers',()=>{
  const {MCEditions:m,MCBook:b}=load();
- const x={publicationDate:'1991-08',authors:{writer:'Mike Baron',artist:'Bill Reinhold'},catalogHeader:'Serie',publisher:'ECC',status:'In Collection',notes:'private',paid:12729};
+ const x={synopsis:'Argumento',color:'Blanco y negro',publicationDate:'1991-08',authors:{writer:'Mike Baron',artist:'Bill Reinhold'},catalogHeader:'Serie',publisher:'ECC',status:'In Collection',notes:'private',paid:12729};
  const groups=m.group([{...x,issueNr:11},x,{...x,issueNr:0},{...x,issueNr:4},{...x,title:'Especial'},{...x,status:'On Wish List',issueNr:6}]);
  assert.equal(groups[0].valid.length,4);assert.equal(groups[0].items.length,5);
  const html=b.build(groups,'<script>','',new Map());
  assert.ok(!html.includes('private')&&!html.includes('12729')&&!html.includes('<script>'));
- assert.equal(html.match(/<section /g).length,4);
+ assert.equal(html.match(/<section /g).length,6);
  assert.ok(html.indexOf('N.º 4')<html.indexOf('N.º 11'));
 });
 test('Reference edition requires publication date and named roles without guessing them from cover credits',()=>{
  const {MCEditions:m,MCBook:b}=load();
  const row={issueNr:'42',publisher:'Fórum',catalogHeader:'El Castigador',status:'In Collection',authors:{cover_artist:'A'},startYear:1988,notes:'confidencial'};
- assert.deepEqual([...m.gaps(row)],['fecha de publicación','guionista','dibujante']);
- row.authors={guionista:'Mike Baron',dibujante:'Bill Reinhold'};
+ assert.deepEqual([...m.gaps(row)],['fecha de publicación','guionista','dibujante','colorista','argumento']);
+ row.summary='Un resumen';row.authors={colorista:'Gregory Wright',guionista:'Mike Baron',dibujante:'Bill Reinhold'};
  row.publication_date='1991-02-31';assert.equal(m.gaps(row).length,1);
  row.publication_date='1991-08';assert.equal(m.gaps(row).length,0);
  row.summary='Un resumen';
  const html=b.build(m.group([row]),'Serie','',new Map());
  for(const key of ['agosto de 1991','Mike Baron','Bill Reinhold','Un resumen'])assert.ok(html.includes(key));
  assert.ok(!html.includes('confidencial'));
+});
+test('Publisher scope respects the Forum alias without merging other publishers',()=>{
+ const key=load().MCEditions.publisherKey;
+ assert.equal(key('Fórum'),key('Planeta / DeAgostini'));
+ assert.notEqual(key('Fórum'),key('Planeta Cómic'));
+ assert.notEqual(key('ECC'),key('ECC Argentina'));
+});
+test('Each story needs its own credits and plot. Printing in color is not a colorist',()=>{
+ const {MCEditions:m,MCBook:b}=load();
+ const row={issueNr:'42',publisher:'Fórum',catalogHeader:'El Castigador',status:'In Collection',publicationDate:'1991-08',color:'Color',synopsis:'Resumen del tomo',bookStories:[{writer:'A',artist:'B',inker:'C',colorist:'D',title:'Uno',plot:'La investigación'},{writer:'E',artist:'F',title:'Dos'}]};
+ assert.deepEqual([...m.gaps(row)],['colorista','argumento']);
+ Object.assign(row.bookStories[1],{plot:'El desenlace',colorist:'G'});
+ assert.equal(m.gaps(row).length,0);
+ const html=b.build(m.group([row]),'Serie','',new Map());
+ assert.equal(html.match(/<dt>Colorista/g).length,2);
+ assert.ok(html.includes('La investigación')&&html.includes('El desenlace'));
 });

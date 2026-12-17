@@ -8,7 +8,7 @@
  const number=x=>field(x.issueNr)||field(x.issue);
  function bibliography(x){
   const a=x.authors||{};
-  const names=(...v)=>v.map(n=>field(Array.isArray(n)?n.join(', '):n)).find(n=>n&&!/^(?:sin (?:autor|fecha|guion|dibujo|especificar|asignar)|pendiente|no disponible|unknown|\?+|\[object Object\])$/i.test(n))||'';
+  const names=(...v)=>v.map(n=>field(Array.isArray(n)?n.join(', '):n)).find(n=>n&&!/^(?:sin (?:sinopsis|argumento|datos|autor|fecha|guion|dibujo|especificar|asignar)|pendiente|no disponible|unknown|\?+|\[object Object\])$/i.test(n))||'';
   const date=names(x.publicationDate,x.publication_date);
   const iso=date.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?(?:T.*)?$/);
   let published='';
@@ -18,7 +18,7 @@
    if(d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day)
     published=d.toLocaleDateString('es-ES',{year:'numeric',...(iso[2]?{month:'long'}:{}),...(iso[3]?{day:'numeric'}:{})});
   }else if(/^(?:\d{1,2}[./-])?(?:0?[1-9]|1[0-2])[./-]\d{4}$/.test(date)||/^(?:\d{1,2} (?:de )?)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre) (?:de )?\d{4}$/i.test(date))published=date;
-  return {published,writer:names(a.writer,a.guionista,x.writer,x.guionista),artist:names(a.artist,a.dibujante,a.dibujantes,a.penciller,x.artist,x.dibujante),synopsis:names(x.synopsis??x.summary??x.sinopsis).replace(/\s+/g,' ')};
+  return {published,colorist:names(a.colorist,a.colorista,x.colorist,x.colorista),inker:names(a.inker,a.entintador,x.inker,x.entintador),mono:/^(?:blanco y negro|b\s*[&/y]\s*n|byn|b&w|black and white)$/i.test(clean(x.color)),writer:names(a.writer,a.guionista,x.writer,x.guionista),artist:names(a.artist,a.dibujante,a.dibujantes,a.penciller,x.artist,x.dibujante),synopsis:names(x.synopsis??x.summary??x.sinopsis).replace(/\s+/g,' ')};
  }
  const cash=v=>{
   const s=clean(v).replace(/[€\s]/g,'');
@@ -42,17 +42,24 @@
   if(!number(x)&&!field(x.title))missing.push('número o título');
   const b=bibliography(x);
   if(!b.published)missing.push('fecha de publicación');
-  if(!b.writer)missing.push('guionista');
-  if(!b.artist)missing.push('dibujante');
+  const stories=Array.isArray(x.bookStories)&&x.bookStories.length?x.bookStories.map(t=>bibliography({...t,color:x.color,synopsis:t.plot||t.synopsis})):[b];
+  for(const [key,name] of [['writer','guionista'],['artist','dibujante'],['colorist','colorista'],['synopsis','argumento']]){
+   if(key==='colorist'&&b.mono)continue;
+   if(stories.some(t=>!t[key]))missing.push(name);
+  }
   return missing;
  }
  const source=x=>x.coverUrl||x.imageUrl||x.cover||x.image;
+ function publisherKey(v){
+  const k=clean(v).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+  return ['forum','comicsforum','planetadeagostini','planetadeagostinicomics','forumplanetadeagostini'].includes(k)?'forum':k||clean(v);
+ }
  function group(rows){
   const map=new Map();
   for(const x of rows){
    if(x.status!=='In Collection')continue;
    const k=mcSeriesCollectionKey(x);
-   if(!map.has(k))map.set(k,{name:title(x)||'Sin cabecera',meta:[field(x.publisher)||'Sin editorial',x.volume,x.stage,x.startYear].filter(Boolean).join(' · '),items:[]});
+   if(!map.has(k))map.set(k,{publisher:field(x.publisher),name:title(x)||'Sin cabecera',meta:[field(x.publisher)||'Sin editorial',x.volume,x.stage,x.startYear].filter(Boolean).join(' · '),items:[]});
    map.get(k).items.push(x);
   }
   return [...map.values()].map(g=>{
@@ -73,6 +80,14 @@
   if(document.getElementById('mcEdition'))return;
   const rows=(await allStore('comics')).filter(x=>x.status==='In Collection');
   const list=group(rows),a=stats(rows),selected=new Set();
+  const publishers=new Map();
+  list.forEach((g,i)=>{
+   const key=publisherKey(g.publisher);if(!key)return;
+   if(!publishers.has(key))publishers.set(key,{name:key==='forum'?'Fórum / Planeta DeAgostini':g.publisher,ids:[]});
+   publishers.get(key).ids.push(i);
+  });
+  const choices=[...publishers.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  let publisher=null;
   const d=document.createElement('dialog');d.id='mcEdition';d.setAttribute('aria-label','Mi colección');
   d.innerHTML=`<header><strong>MI COMICTECA</strong><button class="btn" data-close aria-label="Cerrar">×</button></header>
    <div class="edBody"><div class="edTabs"><button class="btn" data-val>Valoración</button>${phase>=2?'<button class="btn" data-book>Libro de colección</button>':''}</div>
@@ -81,12 +96,12 @@
   const q=s=>d.querySelector(s),box=q('[data-list]'),intro=q('[data-intro]');
   let limit=40,expanded=-1,shown=30;
   function paint(){
-   const term=q('[type=search]').value.toLowerCase(),pending=!book&&q('[type=checkbox]').checked;
-   const indices=list.map((g,i)=>i).filter(i=>(!pending||list[i].stats.missing)&&(list[i].name+' '+list[i].meta).toLowerCase().includes(term));
+   const term=q('[type=search]').value.toLowerCase(),pending=!book&&q('[data-filter] input').checked;
+   const indices=(book&&publisher?publisher.ids:list.map((g,i)=>i)).filter(i=>(!book||!q('[data-missing]').checked||list[i].items.length>list[i].valid.length)&&(!pending||list[i].stats.missing)&&(list[i].name+' '+list[i].meta).toLowerCase().includes(term));
    q('[data-more]').hidden=indices.length<=limit;
    box.innerHTML=indices.slice(0,limit).map(i=>{
     const g=list[i],s=g.stats,missing=g.items.length-g.valid.length;
-    return `<article>${book?'<input type="checkbox" aria-label="Incluir '+esc(g.name)+'" data-pick="'+i+'" '+(selected.has(i)?'checked ':'')+(!g.valid.length?'disabled':'')+'>':''}
+    return `<article>${book?'<input type="checkbox" aria-label="Incluir '+esc(g.name)+'" data-pick="'+i+'" '+(selected.has(i)?'checked ':'')+(publisher?'disabled':'')+'>':''}
      <button class="edRow" data-group="${i}" aria-expanded="${expanded===i}"><span><b>${esc(g.name)}</b><small>${esc(g.meta)}</small></span>
      <span>${book?g.valid.length+' de '+g.items.length+' aptas':value(s.total)}<small>${book?(missing?missing+' por completar · ':'')+g.art.length+' con portada registrada':s.count+' valoradas · '+s.missing+' pendientes'} ${expanded===i?'▴':'▾'}</small></span></button>
      ${expanded===i?detail(g,pending):''}</article>`;
@@ -94,23 +109,26 @@
    if(book)update();
   }
   function detail(g,pending){
-   const items=pending?g.items.filter(x=>!cash(x.estimated)):g.items;
+   const items=book&&q('[data-missing]').checked?g.items.filter(x=>gaps(x).length):pending?g.items.filter(x=>!cash(x.estimated)):g.items;
    return '<div class="edIssues">'+items.slice(0,shown).map(x=>{
-    const info=book?(gaps(x).join(', ')||(bibliography(x).synopsis?'Apta · con sinopsis':'Apta · sin sinopsis')):[value(cash(x.estimated)),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
+    const info=book?(gaps(x).join(', ')||'Apta · con argumento'):[value(cash(x.estimated)),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
     return '<button data-id="'+esc(x.id)+'"><span>'+esc(label(x))+'</span><span>'+esc(info)+' ›</span></button>';
    }).join('')+(items.length>shown?'<button data-next>Más ejemplares</button>':'')+'</div>';
   }
   function update(){
    const picks=[...selected].map(i=>list[i]),n=picks.reduce((t,g)=>t+g.valid.length,0);
-   q('[data-build]').disabled=!n;
-   q('[data-count]').textContent=picks.length+' colecciones · '+n+' fichas · '+picks.reduce((t,g)=>t+g.items.length-g.valid.length,0)+' omitidas';
+   const missing=picks.reduce((t,g)=>t+g.items.length-g.valid.length,0);
+   q('[data-build]').disabled=!n||missing>0;
+   q('[data-count]').textContent=picks.length+' colecciones · '+n+' fichas · '+missing+' pendientes'+(missing?' · Completa las fichas para continuar.':'');
   }
   function tab(next){
-   book=!!next&&phase>=2;expanded=-1;limit=40;
+   publisher=null;selected.clear();q('[type=search]').value='';book=!!next&&phase>=2;expanded=-1;limit=40;
    q('[data-filter]').hidden=book;
    q('[data-val]').classList.toggle('primary',!book);q('[data-book]')?.classList.toggle('primary',book);
-   intro.innerHTML=book?`<h2>Tu biblioteca en un libro</h2><p>Elige las colecciones. Cada ficha necesita cabecera, editorial, número o título, fecha de publicación, guionista y dibujante. Pulsa una colección para ver qué falta y editar los ejemplares. Solo se imprimen las fichas aptas.</p>
-    <p>La sinopsis se incluye cuando está disponible. Sin imagen disponible se usa una ficha tipográfica. No se incluyen precios ni notas privadas.</p>
+   intro.innerHTML=book?`<h2>Tu biblioteca en un libro</h2>
+    <label>Contenido del libro<select data-publisher><option value="">Elegir colecciones una a una</option>${choices.map((p,i)=>'<option value="'+i+'">Editorial completa · '+esc(p.name)+' ('+p.ids.length+')</option>').join('')}</select></label>
+    <p>Incluye los ejemplares de tu colección. Cada ficha necesita cabecera, editorial, número o título, fecha, guionista, dibujante, colorista (excepto en blanco y negro) y argumento. Pulsa una colección para revisar las fichas.</p>
+    <label><input type="checkbox" data-missing> Ver solo fichas incompletas</label>
     <label>Título del libro<input data-name maxlength="64" value="Mi biblioteca de cómics"></label>
     <label>Nombre en cubierta (opcional)<input data-owner maxlength="54" placeholder="Colección de…"></label>
     <div class="edTabs"><button class="btn primary" data-build>Preparar libro</button><button class="btn" data-clear>Limpiar selección</button></div><small data-count></small>`:
@@ -122,6 +140,16 @@
   }
   d.onclose=()=>d.remove();
   q('[type=search]').oninput=()=>{limit=40;paint()};q('[type=checkbox]').onchange=paint;
+  function choose(value){
+   publisher=value===''?null:choices[Number(value)];
+   selected.clear();publisher?.ids.forEach(i=>selected.add(i));
+   q('[type=search]').value='';q('[data-missing]').checked=false;
+   expanded=-1;limit=40;paint();
+  }
+  d.onchange=e=>{
+   if(e.target.matches('[data-publisher]'))choose(e.target.value);
+   if(e.target.matches('[data-missing]')){limit=40;paint()}
+  };
   d.onclick=e=>{
    const b=e.target.closest('button,input');if(!b)return;
    const z=b.dataset;
@@ -132,10 +160,10 @@
    if('next'in z){shown+=30;paint()}
    if('id'in z){d.close();editComic(z.id)}
    if('pick'in z){if(b.checked)selected.add(+z.pick);else selected.delete(+z.pick);update()}
-   if('clear'in z){selected.clear();paint()}
+   if('clear'in z){q('[data-publisher]').value='';choose('')}
    if('build'in z)MCBook.prepare(list.filter((_,i)=>selected.has(i)),q('[data-name]').value.trim()||'Mi biblioteca de cómics',q('[data-owner]').value.trim());
   };
   document.body.append(d);tab(book);d.showModal();
  }
- window.MCEditions={phase,open,summary,stats,group,gaps,number,source,bibliography};
+ window.MCEditions={phase,open,summary,stats,group,gaps,publisherKey,number,source,bibliography};
 })();
