@@ -1,0 +1,232 @@
+'use strict';
+(()=>{
+ const selector='img.cover,img.mc-issue-thumb';
+ function enhance(root){
+  if(!root?.querySelectorAll)return;
+  const images=[...root.querySelectorAll(selector)];
+  if(root.matches?.(selector))images.push(root);
+  for(const image of images){
+   if(image.closest('#mcStudio'))continue;
+   image.tabIndex=0;image.title='Ampliar y descargar portada';image.setAttribute('role','button');
+   image.setAttribute('aria-label','Ampliar portada');
+  }
+ }
+ function syncEditor(){
+  const editor=document.querySelector('#modal .mc-comic-editor');
+  const actions=editor?.querySelector('.ficha-top-actions');
+  if(!actions)return;
+  const cover=editor.querySelector('img.cover.big');
+  const prior=actions.querySelector('[data-poster]');
+  if(!cover){prior?.remove();return}
+  if(prior)return;
+  const button=document.createElement('button');
+  button.type='button';button.className='btn';button.dataset.poster='';button.textContent='Crear póster';
+  button.onclick=()=>{const image=editor.querySelector('img.cover.big');if(image)open(image,true)};
+  actions.append(button);
+ }
+ function start(){
+  enhance(document);syncEditor();
+  new MutationObserver(list=>{
+   for(const event of list)for(const child of event.addedNodes)if(child.nodeType===1)enhance(child);
+   syncEditor();
+  }).observe(document.body,{subtree:true,childList:true});
+ }
+ if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
+ function activate(e){
+  if(e.target.matches?.(selector)&&!e.target.closest('#mcStudio')&&e.target.src){
+   e.stopImmediatePropagation();e.preventDefault();open(e.target,false);
+  }
+ }
+ window.addEventListener('click',activate,true);
+ window.addEventListener('keydown',e=>{
+  if(document.getElementById('mcStudio')){
+   if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();document.getElementById('mcStudio').close()}
+   return;
+  }
+  if(e.key==='Enter'||e.key===' ')activate(e);
+ },true);
+ function download(blob,name){
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+ }
+ // Single-page A4 with an embedded JPEG at its original aspect ratio.
+ async function pdf(blob,w,h){
+  const chunks=[],offsets=[0],bytes=new TextEncoder();let pos=0;
+  function add(x){const b=typeof x==='string'?bytes.encode(x):x;chunks.push(b);pos+=b.length}
+  function obj(i,s){offsets[i]=pos;add(i+' 0 obj\n'+s+'\nendobj\n')}
+  const pageW=595.28,pageH=841.89,k=Math.min(pageW/w,pageH/h);
+  const draw='q '+[w*k,0,0,h*k,(pageW-w*k)/2,(pageH-h*k)/2].map(n=>n.toFixed(3)).join(' ')+' cm /Art Do Q';
+  add('%PDF-1.4\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Count 1 /Kids [3 0 R] >>');
+  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Art 5 0 R >> >> /Contents 4 0 R >>');
+  obj(4,'<< /Length '+draw.length+' >>\nstream\n'+draw+'\nendstream');
+  offsets[5]=pos;add('5 0 obj\n<< /Type /XObject /Subtype /Image /Width '+w+' /Height '+h+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+blob.size+' >>\nstream\n');
+  add(new Uint8Array(await blob.arrayBuffer()));add('\nendstream\nendobj\n');
+  const xref=pos;add('xref\n0 6\n0000000000 65535 f \n');
+  for(const n of offsets.slice(1))add(String(n).padStart(10,'0')+' 00000 n \n');
+  add('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF');
+  return new Blob(chunks,{type:'application/pdf'});
+ }
+ async function imageBlob(src,signal){
+  let b;
+  try{
+   const res=await fetch(src,{signal,referrerPolicy:'no-referrer'});
+   if(res.ok)b=await res.blob();
+  }catch{}
+  if(!b&&!signal.aborted&&src.startsWith('https:')&&typeof mcPublicCoverBlob==='function')b=await mcPublicCoverBlob(src);
+  if(!b||!b.size)throw Error('unavailable');
+  return b;
+ }
+ function open(image,edit){
+  if(document.getElementById('mcStudio'))return;
+  const src=image.currentSrc||image.src;
+  const issue=image.closest('.issue-card [onclick^=mcEditFromSeries]');
+  const wrap=image.closest('.mc-comic-editor,article,.comic-card');
+  const name=[wrap?.querySelector('.mc-comic-title,.comic-title,.record-title,.issue-title,h3')?.textContent,
+   wrap?.querySelector('.issue-no,.comic-number')?.textContent].filter(Boolean).join(' ').trim()||'Portada';
+  const file=name.replace(/[^\p{L}\p{N}._-]+/gu,'-').slice(0,90)||'Portada';
+  const dlg=document.createElement('dialog');dlg.id='mcStudio';dlg.setAttribute('aria-label','Visor de portada');
+  dlg.innerHTML=`<header><strong class="caption"></strong>
+   <button data-act="minus" aria-label="Alejar">−</button><button data-act="fit">Ajustar</button><button data-act="plus" aria-label="Acercar">+</button>
+   <button data-act="close" aria-label="Cerrar visor" autofocus>×</button></header>
+   <div class="tools" hidden><button data-act="paint">Marcar</button><button data-act="erase">Restar</button><button data-act="pan">Mover</button>
+    <label class="size">Pincel <input aria-label="Tamaño del pincel" type="range" min="1" max="24" value="7"></label>
+    <button data-act="suggest">Zonas típicas</button><button data-act="undo">Deshacer</button><button data-act="clear">Limpiar</button></div>
+   <div class="viewport"><div class="surface"><img referrerpolicy="no-referrer" alt="Portada ampliada"><canvas hidden class="art"></canvas><canvas hidden class="mask"></canvas></div></div>
+   <p role="status" class="hint">Cargando portada…</p>
+   <footer><button data-act="issue" hidden>Abrir ficha</button><button data-act="original">Ver original</button><button data-act="save">Descargar portada</button>
+    <a hidden target="_blank" rel="noopener noreferrer">Abrir original ↗</a><button data-act="local" hidden>Usar archivo</button><input type="file" accept="image/png,image/webp,image/jpeg" hidden>
+    <button data-act="edit" class="primary">Crear póster</button>
+    <button data-act="apply" class="primary">Quitar textos</button><button data-act="back">Ajustar zonas</button>
+    <button data-act="jpg" class="primary">Póster JPG</button><button data-act="pdf">PDF A4</button></footer>`;
+  const el=s=>dlg.querySelector(s),btn=a=>el('[data-act="'+a+'"]');
+  const pic=el('img'),art=el('.art'),mask=el('.mask'),view=el('.viewport'),surface=el('.surface'),hint=el('.hint');
+  const ctx=art.getContext('2d',{willReadFrequently:true}),brush=mask.getContext('2d',{willReadFrequently:true});
+  const abort=new AbortController(),urls=[];
+  let zoom=1,blob,mode='view',worker,strokes=[],tool='paint',current=null,base,ready=false;
+  el('.caption').textContent=name;
+  function fit(){
+   const w=pic.naturalWidth||image.naturalWidth||2,h=pic.naturalHeight||image.naturalHeight||3;
+   const scale=Math.min((view.clientWidth-12)/w,(view.clientHeight-12)/h)*zoom;
+   surface.style.width=w*scale+'px';surface.style.height=h*scale+'px';
+  }
+  function show(next,message){
+   mode=next;
+   el('.tools').hidden=mask.hidden=next!=='mask';
+   art.hidden=next!=='preview';pic.hidden=!art.hidden;
+   for(const [a,states] of Object.entries({original:['mask','preview'],save:['view'],edit:['view'],apply:['mask'],back:['preview'],jpg:['preview'],pdf:['preview']})){
+    btn(a).hidden=!states.includes(next);
+   }
+   btn('issue').hidden=!issue||next!=='view';
+   for(const a of ['edit','save'])btn(a).disabled=!ready;
+   hint.textContent=message;
+   fit();
+  }
+  const dimensions=()=>pic.naturalWidth+' × '+pic.naturalHeight+' px';
+  function draw(){
+   brush.clearRect(0,0,mask.width,mask.height);
+   brush.lineCap=brush.lineJoin='round';brush.fillStyle=brush.strokeStyle='#ff594e';
+   for(const s of strokes){
+    brush.globalCompositeOperation=s.erase?'destination-out':'source-over';
+    if(s.rect){brush.fillRect(...s.rect);continue}
+    brush.lineWidth=s.width;brush.beginPath();brush.moveTo(...s.points[0]);
+    for(const point of s.points)brush.lineTo(...point);
+    brush.stroke();
+   }
+   btn('undo').disabled=!strokes.length;
+   btn('apply').disabled=!strokes.length;
+  }
+  function selectTool(t){
+   tool=t;mask.style.pointerEvents=t==='pan'?'none':'auto';for(const a of ['paint','erase','pan'])btn(a).setAttribute('aria-pressed',String(t===a));
+  }
+  function suggest(){
+   const w=mask.width,h=mask.height;
+   strokes=[{rect:[0,0,w,h*.24]},{rect:[0,0,w*.19,h*.35]},{rect:[0,h*.795,w*.35,h*.21]},{rect:[w*.69,h*.91,w*.31,h*.09]}];
+   selectTool('paint');draw();
+  }
+  function editor(){
+   if(!base){
+    const scale=Math.min(1,2048/Math.max(pic.naturalWidth,pic.naturalHeight));
+    mask.width=art.width=Math.round(pic.naturalWidth*scale);mask.height=art.height=Math.round(pic.naturalHeight*scale);
+    ctx.drawImage(pic,0,0,art.width,art.height);base=ctx.getImageData(0,0,art.width,art.height);
+    suggest();
+   }
+   show('mask','Se quitará lo marcado en rojo. Pinta los textos y usa «Restar» para proteger el dibujo. El original se conserva.');
+  }
+  function point(e){
+   const b=mask.getBoundingClientRect();
+   return [(e.clientX-b.left)*mask.width/b.width,(e.clientY-b.top)*mask.height/b.height];
+  }
+  mask.onpointerdown=e=>{
+   if(current||!e.isPrimary)return;
+   mask.setPointerCapture(e.pointerId);
+   current={points:[point(e)],width:mask.width*Number(el('[type=range]').value)/100,erase:tool==='erase'};
+   strokes.push(current);draw();
+  };
+  mask.onpointermove=e=>{if(current&&e.isPrimary){current.points.push(point(e));draw()}};
+  mask.onlostpointercapture=()=>current=null;
+  function repair(){
+   const w=art.width,h=art.height;
+   const pixels=base.data.slice(),marks=brush.getImageData(0,0,w,h).data;
+   show('busy','Reconstruyendo el fondo en este dispositivo…');
+   worker=new Worker('poster-repair.js?v=20261217-1');
+   worker.onerror=()=>{worker.terminate();show('mask','No se pudo completar el retoque. Vuelve a intentarlo.')};
+   worker.onmessage=({data})=>{
+    worker.terminate();
+    if(data.error)return show('mask',data.error);
+    ctx.putImageData(new ImageData(data.pixels,w,h),0,0);
+    show('preview','Vista previa · '+w+' × '+h+' px · Revisa el fondo antes de descargar.');
+   };
+   worker.postMessage({pixels,mask:marks,w,h},[pixels.buffer,marks.buffer]);
+  }
+  async function load(b){
+   if(abort.signal.aborted)return;
+   const url=URL.createObjectURL(b);urls.push(url);pic.src=url;await pic.decode();
+   if(abort.signal.aborted)return;
+   blob=b;ready=true;el('a').hidden=btn('local').hidden=true;
+   show('view',dimensions());if(edit)editor();
+  }
+  const input=el('[type=file]');
+  input.onchange=()=>{if(input.files[0])load(input.files[0]).catch(()=>hint.textContent='Elige una imagen válida.')};
+  dlg.onclick=async e=>{
+   const action=e.target.dataset.act;
+   try{
+    if(action==='issue'&&issue){dlg.close();issue.click();return}
+    if(action==='close')dlg.close();
+    if(action==='fit'||action==='plus'||action==='minus'){
+     const x=(view.scrollLeft+view.clientWidth/2)/view.scrollWidth,y=(view.scrollTop+view.clientHeight/2)/view.scrollHeight;
+     zoom=action==='fit'?1:Math.max(1,Math.min(5,zoom*(action==='plus'?1.5:1/1.5)));fit();
+     view.scrollLeft=x*view.scrollWidth-view.clientWidth/2;view.scrollTop=y*view.scrollHeight-view.clientHeight/2;
+    }
+    if(action==='original')show('view',dimensions());
+    if(action==='local')input.click();
+    if(action==='save'&&blob){
+     const ext={'image/jpeg':'jpg','image/webp':'webp','image/png':'png','image/gif':'gif','image/avif':'avif'}[blob.type.split(';')[0]]||'img';
+     download(blob,file+'.'+ext);
+    }
+    if(action==='edit'||action==='back')editor();
+    if(action==='suggest')suggest();
+    if(action==='paint'||action==='erase'||action==='pan')selectTool(action);
+    if(action==='undo'){strokes.pop();draw()}
+    if(action==='clear'){strokes=[];selectTool('paint');draw()}
+    if(action==='apply')repair();
+    if(action==='jpg'||action==='pdf'){
+     const jpg=await new Promise(resolve=>art.toBlob(resolve,'image/jpeg',.97));
+     if(!jpg)throw Error();
+     download(action==='pdf'?await pdf(jpg,art.width,art.height):jpg,file+'-poster.'+action);
+    }
+   }catch{show(mode==='busy'?'mask':mode,'No se pudo completar la operación. Vuelve a intentarlo.')}
+  };
+  const observer=new ResizeObserver(fit);observer.observe(view);
+  dlg.onclose=()=>{worker?.terminate();abort.abort();observer.disconnect();urls.forEach(u=>URL.revokeObjectURL(u));dlg.remove();image.focus({preventScroll:true})};
+  document.body.append(dlg);dlg.showModal();
+  pic.onload=fit;pic.src=src;show('view','Cargando portada…');
+  imageBlob(src,abort.signal).then(load).catch(()=>{
+   if(abort.signal.aborted)return;
+   pic.src=src;btn('save').hidden=btn('edit').hidden=true;btn('local').hidden=false;
+   if(/^https:\/\//.test(src)){el('a').href=src;el('a').hidden=false}
+   hint.textContent='La fuente impide descargar la imagen aquí. Guarda el original y ábrelo con «Usar archivo».';
+  });
+ }
+})();
