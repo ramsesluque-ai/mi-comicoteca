@@ -5,7 +5,21 @@
  const clean=v=>String(v??'').trim();
  const field=v=>/^(sin (datos?|identificar|editorial|cabecera|título)|desconocid[oa]|s\/n|—|-|n\/a)$/i.test(clean(v))?'':clean(v);
  const title=x=>field(x.catalogHeader)||field(x.series);
- const number=x=>clean(x.issueNr)||clean(x.issue);
+ const number=x=>field(x.issueNr)||field(x.issue);
+ function bibliography(x){
+  const a=x.authors||{};
+  const names=(...v)=>v.map(n=>field(Array.isArray(n)?n.join(', '):n)).find(n=>n&&!/^(?:sin (?:autor|fecha|guion|dibujo|especificar|asignar)|pendiente|no disponible|unknown|\?+|\[object Object\])$/i.test(n))||'';
+  const date=names(x.publicationDate,x.publication_date);
+  const iso=date.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?(?:T.*)?$/);
+  let published='';
+  if(iso&&+iso[1]>0){
+   const year=+iso[1],month=+(iso[2]||1),day=+(iso[3]||1);
+   const d=new Date(year,month-1,day);
+   if(d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day)
+    published=d.toLocaleDateString('es-ES',{year:'numeric',...(iso[2]?{month:'long'}:{}),...(iso[3]?{day:'numeric'}:{})});
+  }else if(/^(?:\d{1,2}[./-])?(?:0?[1-9]|1[0-2])[./-]\d{4}$/.test(date)||/^(?:\d{1,2} (?:de )?)?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre) (?:de )?\d{4}$/i.test(date))published=date;
+  return {published,writer:names(a.writer,a.guionista,x.writer,x.guionista),artist:names(a.artist,a.dibujante,a.dibujantes,a.penciller,x.artist,x.dibujante),synopsis:names(x.synopsis??x.summary??x.sinopsis).replace(/\s+/g,' ')};
+ }
  const cash=v=>{
   const s=clean(v).replace(/[€\s]/g,'');
   const n=Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s);
@@ -25,7 +39,11 @@
   const missing=[];
   if(!title(x))missing.push('cabecera');
   if(!field(x.publisher))missing.push('editorial');
-  if(!number(x)&&!field(x.title)&&!/tomo único|one.shot/i.test(x.format||''))missing.push('número o título');
+  if(!number(x)&&!field(x.title))missing.push('número o título');
+  const b=bibliography(x);
+  if(!b.published)missing.push('fecha de publicación');
+  if(!b.writer)missing.push('guionista');
+  if(!b.artist)missing.push('dibujante');
   return missing;
  }
  const source=x=>x.coverUrl||x.imageUrl||x.cover||x.image;
@@ -78,7 +96,7 @@
   function detail(g,pending){
    const items=pending?g.items.filter(x=>!cash(x.estimated)):g.items;
    return '<div class="edIssues">'+items.slice(0,shown).map(x=>{
-    const info=book?(gaps(x).join(', ')||'Apta'):[value(cash(x.estimated)),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
+    const info=book?(gaps(x).join(', ')||(bibliography(x).synopsis?'Apta · con sinopsis':'Apta · sin sinopsis')):[value(cash(x.estimated)),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
     return '<button data-id="'+esc(x.id)+'"><span>'+esc(label(x))+'</span><span>'+esc(info)+' ›</span></button>';
    }).join('')+(items.length>shown?'<button data-next>Más ejemplares</button>':'')+'</div>';
   }
@@ -91,8 +109,8 @@
    book=!!next&&phase>=2;expanded=-1;limit=40;
    q('[data-filter]').hidden=book;
    q('[data-val]').classList.toggle('primary',!book);q('[data-book]')?.classList.toggle('primary',book);
-   intro.innerHTML=book?`<h2>Tu biblioteca en un libro</h2><p>Elige las colecciones. Cada ficha necesita cabecera, editorial y número o título. Pulsa una colección para revisar las fichas. Se omiten las incompletas.</p>
-    <p>Recomendamos portada, fecha, guion y dibujo. Sin imagen disponible se usa una ficha tipográfica. No se incluyen precios ni notas privadas.</p>
+   intro.innerHTML=book?`<h2>Tu biblioteca en un libro</h2><p>Elige las colecciones. Cada ficha necesita cabecera, editorial, número o título, fecha de publicación, guionista y dibujante. Pulsa una colección para ver qué falta y editar los ejemplares. Solo se imprimen las fichas aptas.</p>
+    <p>La sinopsis se incluye cuando está disponible. Sin imagen disponible se usa una ficha tipográfica. No se incluyen precios ni notas privadas.</p>
     <label>Título del libro<input data-name maxlength="64" value="Mi biblioteca de cómics"></label>
     <label>Nombre en cubierta (opcional)<input data-owner maxlength="54" placeholder="Colección de…"></label>
     <div class="edTabs"><button class="btn primary" data-build>Preparar libro</button><button class="btn" data-clear>Limpiar selección</button></div><small data-count></small>`:
@@ -119,5 +137,5 @@
   };
   document.body.append(d);tab(book);d.showModal();
  }
- window.MCEditions={phase,open,summary,stats,group,gaps,number,source};
+ window.MCEditions={phase,open,summary,stats,group,gaps,number,source,bibliography};
 })();
