@@ -24,11 +24,31 @@
   button.onclick=()=>{const image=editor.querySelector('img.cover.big');if(image)open(image,true)};
   actions.append(button);
  }
+ function demoPoster(){
+  const actions=document.getElementById('mcDemoBody')?.querySelector('.mc-demo-hero .mc-demo-actions');
+  if(!actions||actions.querySelector('[data-demo-poster]'))return;
+  const button=document.createElement('button');
+  button.type='button';button.dataset.demoPoster='';button.textContent='Probar póster con mi portada';
+  const note=document.createElement('small');
+  note.style.flexBasis='100%';
+  note.textContent='Vista previa sin descarga. La imagen se procesa en tu dispositivo. Exportación con membresía.';
+  button.onclick=()=>{
+   const picker=document.createElement('input');picker.type='file';picker.accept='image/jpeg,image/png,image/webp';
+   picker.onchange=()=>{
+    const file=picker.files[0];
+    if(!file||!button.isConnected)return;
+    if(!picker.accept.split(',').includes(file.type)){note.textContent='Elige una portada JPG, PNG o WebP.';return}
+    open(button,true,file);
+   };
+   picker.click();
+  };
+  actions.append(button,note);
+ }
  function start(){
-  enhance(document);syncEditor();
+  enhance(document);syncEditor();demoPoster();
   new MutationObserver(list=>{
    for(const event of list)for(const child of event.addedNodes)if(child.nodeType===1)enhance(child);
-   syncEditor();
+   syncEditor();demoPoster();
   }).observe(document.body,{subtree:true,childList:true});
  }
  if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
@@ -78,7 +98,7 @@
   if(!b||!b.size)throw Error('unavailable');
   return b;
  }
- function open(image,edit){
+ function open(image,edit,sample=null){
   if(document.getElementById('mcStudio'))return;
   const src=image.currentSrc||image.src;
   const issue=image.closest('.issue-card [onclick^=mcEditFromSeries]');
@@ -99,13 +119,14 @@
     <a hidden target="_blank" rel="noopener noreferrer">Abrir original ↗</a><button data-act="local" hidden>Usar archivo</button><input type="file" accept="image/png,image/webp,image/jpeg" hidden>
     <button data-act="edit" class="primary">Crear póster</button>
     <button data-act="apply" class="primary">Quitar textos</button><button data-act="back">Ajustar zonas</button>
+    <button data-act="compare" hidden>Ver póster</button><button data-act="account" class="primary" hidden>Entrar o crear cuenta</button>
     <button data-act="jpg" class="primary">Póster JPG</button><button data-act="pdf">PDF A4</button></footer>`;
   const el=s=>dlg.querySelector(s),btn=a=>el('[data-act="'+a+'"]');
   const pic=el('img'),art=el('.art'),mask=el('.mask'),view=el('.viewport'),surface=el('.surface'),hint=el('.hint');
   const ctx=art.getContext('2d',{willReadFrequently:true}),brush=mask.getContext('2d',{willReadFrequently:true});
   const abort=new AbortController(),urls=[];
   let zoom=1,blob,mode='view',worker,strokes=[],tool='paint',current=null,base,ready=false;
-  el('.caption').textContent=name;
+  el('.caption').textContent=sample?'Póster · Demo':name;
   function fit(){
    const w=pic.naturalWidth||image.naturalWidth||2,h=pic.naturalHeight||image.naturalHeight||3;
    const scale=Math.min((view.clientWidth-12)/w,(view.clientHeight-12)/h)*zoom;
@@ -115,7 +136,7 @@
    mode=next;
    el('.tools').hidden=mask.hidden=next!=='mask';
    art.hidden=next!=='preview';pic.hidden=!art.hidden;
-   for(const [a,states] of Object.entries({original:['mask','preview'],save:['view'],edit:['view'],apply:['mask'],back:['preview'],jpg:['preview'],pdf:['preview']})){
+   for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],back:['preview'],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
     btn(a).hidden=!states.includes(next);
    }
    btn('issue').hidden=!issue||next!=='view';
@@ -147,7 +168,7 @@
   }
   function editor(){
    if(!base){
-    const scale=Math.min(1,2048/Math.max(pic.naturalWidth,pic.naturalHeight));
+    const scale=Math.min(1,(sample?540:2048)/Math.max(pic.naturalWidth,pic.naturalHeight));
     mask.width=art.width=Math.round(pic.naturalWidth*scale);mask.height=art.height=Math.round(pic.naturalHeight*scale);
     ctx.drawImage(pic,0,0,art.width,art.height);base=ctx.getImageData(0,0,art.width,art.height);
     suggest();
@@ -166,6 +187,9 @@
   };
   mask.onpointermove=e=>{if(current&&e.isPrimary){current.points.push(point(e));draw()}};
   mask.onlostpointercapture=()=>current=null;
+  function preview(){
+   show('preview',sample?'Demo · Para descargar en JPG o PDF necesitas una membresía.':'Vista previa · '+art.width+' × '+art.height+' px · Revisa el fondo antes de descargar.');
+  }
   function repair(){
    const w=art.width,h=art.height;
    const pixels=base.data.slice(),marks=brush.getImageData(0,0,w,h).data;
@@ -176,7 +200,12 @@
     worker.terminate();
     if(data.error)return show('mask',data.error);
     ctx.putImageData(new ImageData(data.pixels,w,h),0,0);
-    show('preview','Vista previa · '+w+' × '+h+' px · Revisa el fondo antes de descargar.');
+    if(sample){
+     ctx.save();ctx.translate(w/2,h/2);ctx.rotate(-.45);ctx.textAlign='center';ctx.font='bold '+Math.round(w*.075)+'px system-ui';
+     ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(-w*.5,-w*.08,w,w*.14);
+     ctx.fillStyle='white';ctx.fillText('MI COMICTECA · DEMO',0,w*.016,w*.92);ctx.restore();
+    }
+    preview();
    };
    worker.postMessage({pixels,mask:marks,w,h},[pixels.buffer,marks.buffer]);
   }
@@ -199,7 +228,13 @@
      zoom=action==='fit'?1:Math.max(1,Math.min(5,zoom*(action==='plus'?1.5:1/1.5)));fit();
      view.scrollLeft=x*view.scrollWidth-view.clientWidth/2;view.scrollTop=y*view.scrollHeight-view.clientHeight/2;
     }
-    if(action==='original')show('view',dimensions());
+    if(sample&&['save','jpg','pdf'].includes(action))return;
+    if(action==='account'&&sample){dlg.close();window.MiComictecaDemo.close();window.CommercialBilling.show();return}
+    if(action==='original'){
+     if(mode==='preview')show('before','Portada original');
+     else show('view',dimensions());
+    }
+    if(action==='compare')preview();
     if(action==='local')input.click();
     if(action==='save'&&blob){
      const ext={'image/jpeg':'jpg','image/webp':'webp','image/png':'png','image/gif':'gif','image/avif':'avif'}[blob.type.split(';')[0]]||'img';
@@ -221,7 +256,12 @@
   const observer=new ResizeObserver(fit);observer.observe(view);
   dlg.onclose=()=>{worker?.terminate();abort.abort();observer.disconnect();urls.forEach(u=>URL.revokeObjectURL(u));dlg.remove();image.focus({preventScroll:true})};
   document.body.append(dlg);dlg.showModal();
-  pic.onload=fit;pic.src=src;show('view','Cargando portada…');
+  pic.onload=fit;show('view','Cargando portada…');
+  if(sample){
+   load(sample).catch(()=>show('busy','No se pudo leer la portada. Cierra el visor y elige otra imagen.'));
+   return;
+  }
+  pic.src=src;
   imageBlob(src,abort.signal).then(load).catch(()=>{
    if(abort.signal.aborted)return;
    pic.src=src;btn('save').hidden=btn('edit').hidden=true;btn('local').hidden=false;
