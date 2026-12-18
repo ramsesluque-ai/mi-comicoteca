@@ -44,7 +44,7 @@
       record.identity=identity(x);
       record.options=options.slice(0,20).map(({source,data})=>{
         const copy={};
-        for(const key of ['publisher','catalogHeader','series','title','subtitle','volume','stage','startYear','issueNr','edition','pages','format','publicationDate','color','isbn','gcdId','coverUrl','writer','artist','cover_artist','inker','colorist','translator','unspecified']){
+        for(const key of ['publisher','catalogHeader','series','title','subtitle','volume','stage','startYear','issueNr','edition','pages','format','publicationDate','color','isbn','gcdId','coverUrl','writer','artist','cover_artist','inker','colorist','translator','letterer','unspecified','creditSource','synopsis','arc','legalDeposit','universe','character']){
           if(['number','string'].includes(typeof data[key]))copy[key]=data[key];
         }
         copy.coverUrls=(data.coverUrls||[]).filter?.(v=>typeof v==='string'&&v.startsWith('https://'))?.slice(0,8)||[];
@@ -203,6 +203,7 @@
     if(mcSEIssue(q.issueNr)==='0'&&mcUnnumbered(d.issueNr)){
       if(!mcSameBook(q,d))return null;
     }else if(!empty(q.issueNr)&&!empty(d.issueNr)&&!mcSEIssueExact(q.issueNr,d.issueNr)&&!(mcUnnumbered(q.issueNr)&&mcUnnumbered(d.issueNr)))return null;
+    if(c.seriesExact&&result.enriched.length===1&&!q.isbn&&mcSEIssueExact(q.issueNr,d.issueNr))return c;
     // A single documented Maestro issue can identify an older collection without a volume.
     const series=q.catalogHeader||q.series;
     if(d.documentedMaster&&d.gcdId&&d.creditSource&&d.bookStories?.length&&q.publisher&&d.publisher&&series&&

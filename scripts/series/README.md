@@ -36,3 +36,9 @@ python scripts/series/catalog.py master-preview "$CATALOGO" --cache "$CACHE" --f
 ```
 
 Cada propuesta conserva la edición y la procedencia. Revisar los valores ausentes y las discrepancias antes de implementar una escritura pública. Los créditos de la propuesta se combinan por función. Un resultado sin imagen puede aportar datos y uno sin créditos puede aportar imagen. El catálogo de reglas es parcial. Los números fuera de estas series requieren otra equivalencia contrastada.
+
+## Botón Buscar portada y datos
+
+El motor de la ficha, Colecciones y Portadas llama a series-sources.js. El lector compara la edición y solo envía al servidor el identificador público de la regla y el número. La función series-lookup exige una sesión válida. Su caché es independiente de las fichas del Maestro. Las reglas de Marvex incluyen series que se consultan directamente desde el botón. Un número sin regla conserva la búsqueda general del catálogo.
+
+Después de cambiar las reglas, ejecutar python scripts/series/export_rules.py desde la raíz y publicar los dos archivos de reglas con el lector y la aplicación. La función de Supabase requiere verificación JWT. Las pruebas se ejecutan con node --test tests/*.test.cjs y python scripts/series/test_catalog.py.

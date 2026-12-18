@@ -729,7 +729,7 @@ async function mcGcdByNumber(x,errors,cache){
      const id=d.id||String(d.api_url||'').match(/\/issue\/(\d+)\/?(?:\?.*)?$/)?.[1];
      if(!/^\d+$/.test(id))continue;
      out.push(mcSECandidate('GCD · confirmar edición',{series:name,publisher:pub,issueNr:d.number,title:d.title,
-       publicationDate:d.publication_date,pages:d.page_count,isbn:d.isbn,gcdId:id,coverUrl:d.cover}));
+       startYear:d.series?.year_began||d.year_began||d.series_name?.match(/\((\d{4}) series\)/)?.[1],volume:d.volume,publicationDate:d.publication_date,pages:d.page_count,isbn:d.isbn,gcdId:id,coverUrl:d.cover}));
      if(out.length===4)break;
    }
    return out;

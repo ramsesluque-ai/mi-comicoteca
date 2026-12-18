@@ -10,6 +10,11 @@ UM='https://fichas.universomarvel.com/esp/'
 TB='https://www.tebeosfera.com/numeros/'
 # Publisher, local heading, source, source number template, printed series, volume, year.
 RULES=[
+ ('forum','X-Man Vol. II','um','xmanf2{:03}.html','X-Man',2,1996),
+ ('forum','MK Daredevil Vol 1','um','mkddf1{:02}.html','Marvel Knights: Daredevil',1,1999),
+ ('Panini','Marvel Knights: Daredevil, Vol. 2','um','ddevilp2{:02}.html','Marvel Knights: Daredevil',2,2006),
+ ('Panini','New X-Men Academia X','um','nxmaxp1{:03}.html','New X-Men: Academia-X',1,2005),
+ ('forum','X-Men','um','xmf1{:02}.html','X-Men',1,1992),
  ('forum','Conan el Barbaro - Nueva Edición','tb','conan_1998_planeta-deagostini_-el_barbaro_nueva_edicion-_{}.html','Conan',2,1998),
  ('Panini','El Invencible Iron Man Vol. 2','um','invironmp2{:03}.html','El Invencible Iron Man',2,2011),
  ('forum','X-Factor Vol. II','um','fxf2{:02}.html','X-Factor',2,1996),
@@ -102,7 +107,7 @@ def check(root,nr,rule,url):
  return doc,image
 
 MV='https://marvex.es/public/comic/es/'
-MV_SLUGS={('lapatrullax',1):'patrullax',('los4fantasticos',1):'los4fantasticos',('patrullax',2):'patrullax',('marvelheroes',1):'marvelheroes'}
+MV_SLUGS={('xman',2):'xman',('xmen',1):'xmen',('lapatrullax',1):'patrullax',('los4fantasticos',1):'los4fantasticos',('patrullax',2):'patrullax',('marvelheroes',1):'marvelheroes'}
 def secondary(rule,nr):
  slug=MV_SLUGS.get((norm(rule[4]),rule[5]))
  if slug and rule[0]=='forum':return f'{MV}{slug}/{rule[5]}/{int(nr):03}'
@@ -219,6 +224,9 @@ def identify(groups,root,imgs):
  for g,n,f,a,im,url,digest,rule in pending:
   if not (g[2] or g[4] or split_series(g[1])[1]) and (tuple(g),rule) not in confirmed:continue
   if counts[tuple(g),n]!=1:continue
+  if rule[1]=='X-Men' and not(g[2] or g[4] or split_series(g[1])[1]):
+   numbers={int(row[1]) for row in pending if row[0]==g and row[-1]==rule}
+   if numbers!=set(range(1,41)):continue
   # The 1998 series reuses numbers 1–98. Do not assign those by sequence.
   if rule[1]=='Conan el Barbaro' and not(g[2] or g[4] or split_series(g[1])[1]) and int(n)<=98:continue
   if not digest or len(seen[digest])!=1:im=None

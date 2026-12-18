@@ -134,6 +134,8 @@
   };
 
   window.mcLookupEdition=async function(x,{overlay=null,active=()=>true,menu=false,batch=false,context={}}={}){
+      const sourceErrors=[];
+      const spanish=window.mcSpanishSeries?.lookup(x,context,sourceErrors);
       const zero=issue(x.issueNr??x.issue)==='0';
       let base=await BASE_SEARCH(x,true,context),list=(base||[]).filter(hasCover),rows=[];
       if(zero&&!base.length&&!overlay?.data){
@@ -171,15 +173,19 @@
       if(!menu)mcShowSearch('Buscar datos y portada','<p role="status">Comprobando créditos y portada por edición…</p>');
       // Sin coincidencia por edición: mostrar solo datos verificables, sin portada ajena.
       if(!list.length)list=rows.length?rows:base;
+      const found=await spanish;
+      if(!active())return;
+      errors.push(...sourceErrors);
       if(!mcBookCode(x)&&!list.some(c=>mcGcdId(c.data)||mcBookCode(c.data))){
         list=[...list,...await mcGcdByNumber(x,errors,context.gcdCache)];
       }
+      if(found)list=window.mcSpanishSeries.combine(x,list,found);
       for(const c of list){
         const matches=rows.filter(r=>r!==c&&((mcGcdId(c.data)&&mcGcdId(c.data)===mcGcdId(r.data))||
           (!mcGcdId(c.data)&&mcSameBook(c.data,r.data))));
         if(matches.length===1)c.data=mcJoinEdition(c.data,matches[0].data);
       }
-      const enriched=await mcEnrichEditions(x,list||[],errors,{cache:context.gcdCache});
+      const enriched=await mcEnrichEditions(x,list||[],errors,{cache:context.gcdCache,batch:!!found&&batch});
       if(!active())return;
       return {zero,enriched,errors};
   };
