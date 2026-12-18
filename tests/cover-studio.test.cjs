@@ -41,3 +41,30 @@ test('guided repair uses separate nearby backgrounds and preserves unmarked art'
   else for(let j=0;j<4;j++)assert.equal(pixels[i+j],original[i+j]);
  }
 });
+function modelContext(){
+ const context={self:{}};
+ vm.runInNewContext(fs.readFileSync('poster-ai.js','utf8'),context);
+ return context;
+}
+test('AI excludes green samples and rejects empty and excessive masks before fetching assets',()=>{
+ const {inputs}=modelContext(),m=new Uint8ClampedArray(400);
+ m.set([0,255,132,255]);
+ assert.ok(inputs(m,m,10,10).error);
+ for(let i=0;i<400;i+=4)m.set([255,89,78,255],i);
+ assert.ok(inputs(m,m,10,10).error);
+});
+test('AI composites only red pixels and preserves alpha at all four edges',()=>{
+ const {inputs,composite}=modelContext();
+ for(const [w,h] of [[324,453],[990,690]]){
+  const n=w*h,mask=new Uint8ClampedArray(4*n),pixels=mask.slice().fill(97);
+  const corners=[0,w-1,n-w,n-1];
+  for(const i of corners)mask.set([255,89,78,255],4*i);
+  mask.set([0,255,132,255],40);
+  const args=inputs(pixels,mask,w,h);
+  assert.ok(args.holes.includes(1));
+  assert.equal(args.marked[10],0);
+  composite(pixels,w,h,args,new Float32Array(512*512*3).fill(143));
+  for(const i of corners)assert.deepEqual([...pixels.slice(i*4,i*4+4)],[143,143,143,97]);
+  assert.equal(pixels.filter(v=>v!==97).length,12);
+ }
+});

@@ -119,7 +119,7 @@
    <footer><button data-act="issue" hidden>Abrir ficha</button><button data-act="wall" hidden>Fondo de pantalla</button><button data-act="original">Ver original</button><button data-act="save">Descargar portada</button>
     <a hidden target="_blank" rel="noopener noreferrer">Abrir original ↗</a><button data-act="local" hidden>Usar archivo</button><input type="file" accept="image/png,image/webp,image/jpeg" hidden>
     <button data-act="edit" class="primary">Crear póster</button>
-    <button data-act="apply" class="primary">Quitar textos</button><button data-act="back">Ajustar zonas</button>
+    <button data-act="apply">Retoque rápido</button><button data-act="ai" class="primary">Reconstruir con IA</button><button data-act="cancelAI" hidden>Cancelar</button><button data-act="back">Ajustar zonas</button>
     <button data-act="compare" hidden>Ver póster</button><button data-act="account" class="primary" hidden>Entrar o crear cuenta</button>
     <button data-act="jpg" class="primary">Póster JPG</button><button data-act="pdf">PDF A4</button></footer>`;
   const el=s=>dlg.querySelector(s),btn=a=>el('[data-act="'+a+'"]');
@@ -137,7 +137,7 @@
    mode=next;
    el('.tools').hidden=mask.hidden=next!=='mask';
    art.hidden=next!=='preview';pic.hidden=!art.hidden;
-   for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],back:['preview'],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
+   for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],ai:['mask'],back:['preview'],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
     btn(a).hidden=!states.includes(next);
    }
    btn('wall').hidden=sample||!ready||window.MCEditions?.phase!==3||!['view','preview'].includes(next);
@@ -159,7 +159,7 @@
     brush.stroke();
    }
    btn('undo').disabled=!strokes.length;
-   btn('apply').disabled=!strokes.some(s=>!s.source&&!s.erase);
+   btn('ai').disabled=btn('apply').disabled=!strokes.some(s=>!s.source&&!s.erase);
   }
   function selectTool(t){
    tool=t;mask.style.pointerEvents=t==='pan'?'none':'auto';for(const a of ['paint','source','erase','pan'])btn(a).setAttribute('aria-pressed',String(t===a));
@@ -193,13 +193,24 @@
   function preview(){
    show('preview',sample?'Demo · Para descargar en JPG o PDF necesitas una membresía.':'Vista previa · '+art.width+' × '+art.height+' px · Revisa el fondo antes de descargar.');
   }
-  function repair(){
+  function cancelAI(){
+   worker?.terminate();worker=null;btn('cancelAI').hidden=true;
+   show('mask','Reconstrucción cancelada. Conservas las marcas.');
+  }
+  function repair(ai=false){
+   if(mode!=='mask')return;
+   if(ai&&!confirm('LaMa reconstruye solo las zonas rojas. Las muestras verdes se usan únicamente en el retoque rápido. La IA puede inventar detalles. La portada permanece en tu dispositivo. Se descargan hasta 118 MB de Hugging Face y jsDelivr y se guardan en este navegador si hay espacio. ¿Continuar?'))return;
+
    const w=art.width,h=art.height;
    const pixels=base.data.slice(),marks=brush.getImageData(0,0,w,h).data;
    show('busy','Reconstruyendo el fondo en este dispositivo…');
-   worker=new Worker('poster-repair.js?v=20261218-bg1');
-   worker.onerror=()=>{worker.terminate();show('mask','No se pudo completar el retoque. Vuelve a intentarlo.')};
+   const task=worker=new Worker(ai?'poster-ai.js?v=20261218-1':'poster-repair.js?v=20261218-bg1');
+   btn('cancelAI').hidden=!ai;
+   worker.onerror=()=>{if(task!==worker)return;btn('cancelAI').hidden=true;worker.terminate();show('mask','No se pudo completar el retoque. Vuelve a intentarlo.')};
    worker.onmessage=({data})=>{
+    if(task!==worker)return;
+    if(data.progress){hint.textContent=data.progress;return}
+    btn('cancelAI').hidden=true;
     worker.terminate();
     if(data.error)return show('mask',data.error);
     ctx.putImageData(new ImageData(data.pixels,w,h),0,0);
@@ -252,7 +263,8 @@
     }
     if(action==='undo'){strokes.pop();draw()}
     if(action==='clear'){strokes=[];selectTool('paint');draw()}
-    if(action==='apply')repair();
+    if(action==='apply'||action==='ai')repair(action==='ai');
+    if(action==='cancelAI')cancelAI();
     if(action==='jpg'||action==='pdf'){
      const jpg=await new Promise(resolve=>art.toBlob(resolve,'image/jpeg',.97));
      if(!jpg)throw Error();
