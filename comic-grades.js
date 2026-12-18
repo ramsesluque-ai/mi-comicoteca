@@ -19,33 +19,150 @@ window.MCGrades=(()=>{
   if(n<3)return {error:'Añade al menos tres ventas comparables.'};
   return {n,min:cents[0],max:cents[n-1],median:Math.round((cents[(n-1)>>1]+cents[n>>1])/2)};
  }
- function panel(){
-  return '<details class="field span4" id="mcCompareSales" style="display:block"><summary style="cursor:pointer">Estimar valor con ventas comparables</summary>'+
-   '<p>Usa ventas cerradas recientes de la misma edición, país, año, número, variante y conservación. Comprueba el personaje y los hitos de la historia. Excluye lotes, envíos y ejemplares certificados si el tuyo no lo está.</p>'+
-   '<label for="mcSalePrices">Precios finales en euros, separados por punto y coma</label>'+
-   '<input id="mcSalePrices" autocomplete="off" placeholder="12,50; 15; 16,90" maxlength="1600">'+
-   '<p role="status" id="mcSaleSummary"></p><button type="button" class="btn sm" id="mcUseMedian" disabled>Usar mediana</button>'+
-   '<small>Solo se guarda el importe al guardar la ficha. Las ventas se introducen a mano.</small></details>';
+ const clean=v=>/^(?:sin (?:datos|identificar|editorial|cabecera|número|especificar|fecha)|desconocid[oa]|n\/a|-1|[-—])$/i.test(String(v??'').trim())?'':String(v??'').trim();
+ const norm=v=>clean(v).toLowerCase().replace(/\s+/g,' ');
+ const header=x=>clean(x.catalogHeader)||clean(x.series);
+ const issue=x=>clean(x.issueNr)||clean(x.issue);
+ const year=x=>/^(18\d\d|19\d\d|20\d\d)(?:-|$)/.exec(clean(x.publicationDate))?.[1]||'';
+ const keys=['publisher','catalogHeader','series','issueNr','volume','stage','startYear','publicationDate','edition','format','isbn','condition','character','variant','barcode'];
+ function fingerprint(x){
+  return JSON.stringify([x.publisher,header(x),issue(x),x.volume,x.stage,x.startYear,year(x),x.edition,x.format,x.isbn,x.condition,x.variant,x.barcode].map(norm));
  }
- function bind(){
-  const price=document.getElementById('m_estimated'),grade=document.getElementById('m_condition'),input=document.getElementById('mcSalePrices'),out=document.getElementById('mcSaleSummary'),use=document.getElementById('mcUseMedian');
-  if(!price||!grade||!input||!out||!use)return;
-  function refresh(){
-   const a=estimate(input.value);
-   use.disabled=!grade.value||!!a.error;
-   out.textContent=!grade.value?'Elige primero el estado físico.':a.error||a.n+' ventas · De '+money(a.min/100)+' a '+money(a.max/100)+' · Mediana '+money(a.median/100);
+ function missing(x){
+  const m=[];
+  if(!clean(x.publisher))m.push('editorial');
+  if(!header(x))m.push('cabecera');
+  if(!issue(x))m.push('número');
+  if(!year(x)||+year(x)>new Date().getFullYear())m.push('año de publicación del número');
+  if(![x.edition,x.volume,x.stage].some(clean)&&!(/\bvol(?:umen)?\.?\s*(?:[1-9]\d*|[ivxl]+)\b/i.test(header(x)))&&!/^([0-9]{9}[0-9X]|97[89]\d{10})$/i.test(clean(x.isbn).replace(/[ -]/g,'')))m.push('edición, volumen, etapa o ISBN');
+  if(!options.includes(x.condition))m.push('nota de estado físico');
+  return m;
+ }
+ const today=()=>new Date().toISOString().slice(0,10);
+ function analyze(x,asOf=today()){
+  const m=missing(x),entry=x.marketSales||{},same=entry.key===fingerprint(x),seen=new Set(),sales=[],warnings=[];
+  const raw=String(entry.raw||'').trim();
+  const cutoff=Date.parse(asOf)-365*86400000;
+  if(raw&&!same)warnings.push('La edición o el estado han cambiado. Revisa las ventas y vuelve a confirmarlas.');
+  let invalid=0,expired=0,duplicate=0;
+  if(same&&raw)for(const line of raw.split(/\r?\n/)){
+   if(!line.trim())continue;
+   const [date,price,ref,...extra]=line.split(/[;\t]/).map(s=>s.trim());
+   const d=Date.parse(date);
+   if(extra.length||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(d)||new Date(d).toISOString().slice(0,10)!==date||date>asOf||!/^\d{1,8}([.,]\d{1,2})?$/.test(price)||Number(price.replace(',','.'))<=0||!ref||ref.length<3){invalid++;continue}
+   if(d<cutoff){expired++;continue}
+   const id=norm(ref).replace(/[?#].*$/,'').replace(/\/$/,'');
+   if(!id){invalid++;continue}
+   if(seen.has(id)){duplicate++;continue}
+   seen.add(id);sales.push({date,price,id});
   }
-  input.oninput=refresh;
-  grade.addEventListener('change',()=>{input.value='';refresh();if(price.value)out.textContent+=' Revisa la estimación anterior al cambiar la nota.'});
+  if(invalid)warnings.push(invalid+' con fecha, precio o referencia inválidos.');
+  if(expired)warnings.push(expired+' fuera de los últimos 365 días.');
+  if(duplicate)warnings.push(duplicate+' repetidas.');
+  const need=Math.max(0,3-sales.length);
+  const confirmed=same&&entry.confirmed===true;
+  const result=!m.length&&!need&&confirmed?estimate(sales.map(r=>r.price).join(';')):null;
+  const messages=[];
+  if(m.length)messages.push('Completa '+m.join(' · ')+'.');
+  if(need)messages.push(need===1?'Falta 1 venta comparable.':'Faltan '+need+' ventas comparables.');
+  if(raw&&!confirmed)messages.push('Confirma que las ventas corresponden a este ejemplar.');
+  if(result&&result.max>result.min*2)warnings.push('Precios muy dispersos. Revisa las referencias.');
+  return {m,need,confirmed,warnings,result,messages,sales};
+ }
+ function report(x){
+  const a=analyze(x),r=a.result;
+  return r?'Mediana '+money(r.median/100)+' · '+r.n+' ventas'+(a.warnings.length?' · Revisar':''):a.messages.join(' ');
+ }
+ function overview(rows){
+  const owned=rows.filter(x=>x?.status==='In Collection');
+  if(!owned.length)return 'Sin ejemplares en propiedad.';
+  const reasons=new Map(),add=k=>reasons.set(k,(reasons.get(k)||0)+1);
+  let total=0,n=0,warn=0;
+  for(const x of owned){
+   const a=analyze(x);
+   for(const k of a.m)add(k);
+   if(a.need)add('ventas insuficientes');
+   else if(!a.confirmed)add('ventas sin confirmar');
+   if(a.result){n++;total+=a.result.median;if(a.warnings.length)warn++}
+  }
+  const lines=[n+' de '+owned.length+' con valoración por ventas'];
+  if(n)lines.push((n===owned.length?'Suma individual ':'Subtotal parcial ')+money(total/100));
+  if(reasons.size)lines.push('Pendientes por motivo — '+[...reasons].map(([k,v])=>k+' ('+v+')').join(' · '));
+  if(warn)lines.push(warn+' con avisos');
+  if(owned.length!==rows.length)lines.push('Solo se incluyen ejemplares en propiedad');
+  return lines.join(' · ');
+ }
+ function panel(){
+  return `<section class="field span4" id="mcCompareSales" style="display:block;border:1px solid #71869b66;border-radius:12px;padding:12px">
+  <strong>Valoración por ventas</strong>
+  <div id="mcSaleSummary" role="status" style="margin:6px 0;line-height:1.55"></div>
+  <details><summary style="cursor:pointer">Revisar edición y añadir ventas</summary>
+  <p id="mcSaleContext"></p>
+  <label id="mcYearLabel" for="mcIssueYear">Si solo sabes el año de publicación del número, indícalo aquí
+  <input id="mcIssueYear" inputmode="numeric" maxlength="4" placeholder="AAAA"></label>
+  <label for="mcSaleKey">Hito o rareza documentada (opcional)</label>
+  <input id="mcSaleKey" maxlength="160" placeholder="Primera aparición, tirada limitada, variante…">
+  <p>Compara ventas individuales en euros de los últimos 365 días. Comprueba país, año, tirada, personaje y variante. Excluye envíos, lotes y anuncios sin vender. El año y los hitos ayudan a identificar el ejemplar y no añaden una prima fija.</p>
+  <a id="mcSaleSearch" target="_blank" rel="noopener noreferrer">Buscar vendidos en eBay España ↗</a>
+  <label for="mcSalePrices" style="display:block;margin-top:12px">Una venta por línea · fecha, precio y referencia única, separados por punto y coma o tabulador</label>
+  <textarea id="mcSalePrices" rows="4" maxlength="8000" placeholder="AAAA-MM-DD; 12,50; tienda y nº de venta"></textarea>
+  <label style="display:flex;gap:8px;align-items:center"><input id="mcSaleConfirm" style="width:auto" type="checkbox">He comprobado que son ventas cerradas de la misma edición, variante y conservación.</label>
+  <p><button type="button" class="btn sm" id="mcUseMedian" disabled>Copiar mediana al valor estimado</button></p>
+  <small>Referencias aportadas por ti. Guarda la ficha para conservarlas. El valor estimado manual solo se modifica si copias la mediana.</small>
+  </details></section>`;
+ }
+ let collect;
+ function changes(original){
+  const value=collect?.();
+  if(!value)return {};
+  if(!value.raw&&!value.note&&!original?.marketSales)return {};
+  return {marketSales:value};
+ }
+ function bind(original={}){
+  const el=id=>document.getElementById(id);
+  const price=el('m_estimated'),input=el('mcSalePrices'),out=el('mcSaleSummary'),use=el('mcUseMedian'),confirmSales=el('mcSaleConfirm'),note=el('mcSaleKey');
+  if(!price||!input||!out||!use||!confirmSales)return;
+  const saved=original.marketSales||{};
+  const partial=el('mcIssueYear');
+  const previous=original.publicationDate||original.publication_date||'';
+  if(/^\d{4}(-\d{2})?$/.test(previous))partial.value=previous.slice(0,4);
+  function read(){
+   const x={...original};
+   for(const key of keys)if(el('m_'+key))x[key]=el('m_'+key).value;
+   if(!x.publicationDate)x.publicationDate=partial.value;
+   x.issue=x.issueNr;
+   return x;
+  }
+  let key=saved.key||fingerprint(read());
+  input.value=saved.raw||'';note.value=saved.note||'';
+  confirmSales.checked=!!saved.confirmed&&key===fingerprint(read());
+  collect=()=>input.isConnected?{raw:input.value.trim(),note:note.value.trim(),key,confirmed:confirmSales.checked&&key===fingerprint(read())}:null;
+  function refresh(){
+   el('mcYearLabel').hidden=!!el('m_publicationDate')?.value;
+   const x=read();
+   if(key!==fingerprint(x))confirmSales.checked=false;
+   x.marketSales=collect();
+   const a=analyze(x),r=a.result;
+   use.disabled=!r;
+   const context=[header(x),issue(x)&&'nº '+issue(x),x.publisher,year(x),x.volume,x.edition,x.character,x.condition].filter(Boolean).join(' · ');
+   el('mcSaleContext').textContent=context+(x.character?'':' · Personaje sin indicar (opcional)');
+   const link=el('mcSaleSearch');
+   link.hidden=!header(x)||!issue(x);
+   link.href='https://www.ebay.es/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw='+encodeURIComponent([header(x),issue(x),x.publisher,year(x),x.volume,x.edition].filter(Boolean).join(' '));
+   out.textContent=[r?'Mediana '+money(r.median/100)+' · '+r.n+' ventas de '+money(r.min/100)+' a '+money(r.max/100)+'.':a.messages.join(' '),...a.warnings].join(' ');
+   return r;
+  }
+  partial.oninput=refresh;
+  input.oninput=()=>{confirmSales.checked=false;key=fingerprint(read());refresh()};
+  confirmSales.onchange=()=>{if(confirmSales.checked)key=fingerprint(read());refresh()};
+  for(const k of keys)for(const type of ['input','change'])el('m_'+k)?.addEventListener(type,refresh);
   use.onclick=()=>{
-   const a=estimate(input.value);
-   if(a.error||!grade.value)return;
-   if(price.value&&!confirm('¿Sustituir la estimación anterior por '+money(a.median/100)+'?'))return;
-   price.value=(a.median/100).toFixed(2);
+   const r=refresh();if(!r)return;
+   if(price.value&&!confirm('¿Sustituir la estimación anterior por '+money(r.median/100)+'?'))return;
+   price.value=(r.median/100).toFixed(2);
    price.dispatchEvent(new Event('input',{bubbles:true}));
-   out.textContent='Valor estimado actualizado. Guarda la ficha para conservarlo.';
   };
   refresh();
  }
- return {field,bulk,estimate,panel,bind};
+ return {field,bulk,estimate,panel,bind,changes,analyze,missing,overview,report,fingerprint};
 })();

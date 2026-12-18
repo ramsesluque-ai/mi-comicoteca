@@ -13,7 +13,7 @@
   catalogView=async function(wish=false){
     const html=await originalView(wish);
     selected.clear();
-    return html.replace('<div id="catbody"></div>',toolbar(wish)+'<div id="catbody"></div>');
+    return html.replace('<div id="catbody"></div>',toolbar(wish)+'<details id="mcValuationCheck" hidden style="margin:8px 0;padding:10px;border:1px solid #8795a855;border-radius:10px"><summary style="cursor:pointer"></summary><div style="max-height:18rem;overflow:auto"></div></details><div id="catbody"></div>');
   };
   // Keep the bulk selection in sync with the checkboxes actually shown to the user.
   // Only inspect the active view: the hidden card/list view may retain stale checks.
@@ -34,7 +34,25 @@
     if(count){
       const picks=[...selected].map(id=>amounts.get(String(id))).filter(Boolean);
       const s=window.MCEditions?.stats(picks);
-      count.textContent=selected.size+' seleccionados'+(selected.size&&s?' · '+(s.count?money(s.total/100):'Sin valorar')+' · '+s.count+' valorados · '+(selected.size-s.count)+((selected.size-s.count)===1?' pendiente':' pendientes'):'');
+      const review=document.getElementById('mcValuationCheck');
+      if(review){
+        review.hidden=!picks.length;
+        const summary=review.querySelector('summary'),box=review.querySelector('div');
+        summary.textContent=picks.length?'Valoración por ventas · '+MCGrades.overview(picks):'';
+        const paint=()=>{
+          box.replaceChildren();
+          if(!review.open)return;
+          for(const row of picks){
+            if(row.status!=='In Collection')continue;
+            const b=document.createElement('button');b.className='btn sm';b.type='button';
+            b.style.cssText='display:block;width:100%;text-align:left;white-space:normal;height:auto;margin-top:6px';
+            b.textContent=label(row)+' — '+MCGrades.report(row);
+            b.onclick=()=>editComic(row.id);box.append(b);
+          }
+        };
+        review.ontoggle=paint;paint();
+      }
+      count.textContent=selected.size+' seleccionados'+(selected.size&&s?' · Manual · '+(s.count?money(s.total/100):'Sin valorar')+' · '+s.count+' valorados · '+(selected.size-s.count)+((selected.size-s.count)===1?' pendiente':' pendientes'):'');
     }
     document.querySelectorAll('#catbody [data-mc-select]').forEach(el=>{el.checked=selected.has(el.dataset.mcSelect)});
     const scope=view==='list'?document.querySelector('#catbody .mc-catalog-list'):document.querySelector('#catbody .record-grid');
@@ -175,7 +193,7 @@
     const root=document.getElementById('catbody');
     if(!root)return out;
     const all=await allStore('comics'),visible=filtered(all,wish);
-    amounts=new Map(all.map(r=>[String(r.id),{estimated:r.estimated,condition:r.condition}]));
+    amounts=new Map(all.map(r=>[String(r.id),r]));
     currentRows=visible.slice((page-1)*PAGE,page*PAGE);
     // app6 renders .record-grid > .record-card with an EXISTING native checkbox.
     // Never prepend a second checkbox: that produced two competing selection systems.

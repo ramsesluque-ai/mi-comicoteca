@@ -110,8 +110,8 @@
   }
   function detail(g,pending){
    const items=book&&q('[data-missing]').checked?g.items.filter(x=>gaps(x).length):pending?g.items.filter(x=>!cash(x.estimated)):g.items;
-   return '<div class="edIssues">'+items.slice(0,shown).map(x=>{
-    const info=book?(gaps(x).join(', ')||'Apta · con argumento'):[x.condition||'Sin evaluar',value(cash(x.estimated)),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
+   return (book?'':'<p style="padding:8px 12px">Valoración por ventas · '+esc(MCGrades.overview(g.items))+'</p>')+'<div class="edIssues">'+items.slice(0,shown).map(x=>{
+    const info=book?(gaps(x).join(', ')||'Apta · con argumento'):[x.condition||'Sin evaluar','Manual · '+value(cash(x.estimated)),MCGrades.report(x),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
     return '<button data-id="'+esc(x.id)+'"><span>'+esc(label(x))+'</span><span>'+esc(info)+' ›</span></button>';
    }).join('')+(items.length>shown?'<button data-next>Más ejemplares</button>':'')+'</div>';
   }
@@ -132,10 +132,10 @@
     <label>Título del libro<input data-name maxlength="64" value="Mi biblioteca de cómics"></label>
     <label>Nombre en cubierta (opcional)<input data-owner maxlength="54" placeholder="Colección de…"></label>
     <div class="edTabs"><button class="btn primary" data-build>Preparar libro</button><button class="btn" data-clear>Limpiar selección</button></div><small data-count></small>`:
-    `<h2>Valor de tu colección</h2><h3>${value(a.total)}</h3><p>${a.count} de ${rows.length} ejemplares valorados · ${a.missing} pendientes</p>
+    `<h2>Estimaciones guardadas</h2><h3>${value(a.total)}</h3><p>${a.count} de ${rows.length} ejemplares valorados · ${a.missing} pendientes</p>
     <progress max="${rows.length||1}" value="${a.count}"></progress>
     <p>${a.matched?'En '+a.matched+' ejemplares con ambos importes, pagaste '+euros(a.paid)+' y estimas '+euros(a.paid+a.delta)+'. Diferencia <b>'+euros(a.delta)+'</b>.':'Añade el precio pagado y el valor estimado para compararlos.'}</p>
-    <p>Se suman los valores guardados. Puedes calcular la mediana de ventas comparables en cada ficha. Los importes vacíos o a cero quedan pendientes. No se consultan precios de mercado. Abre una colección y pulsa un ejemplar para editarlo.</p>`;
+    <p>Valoración por ventas · ${esc(MCGrades.overview(rows))}</p><p>Se suman los valores guardados. Puedes calcular la mediana de ventas comparables en cada ficha. Los importes vacíos o a cero quedan pendientes. No se consultan precios de mercado. Abre una colección y pulsa un ejemplar para editarlo.</p>`;
    paint();
   }
   d.onclose=()=>d.remove();

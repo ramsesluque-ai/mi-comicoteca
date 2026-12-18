@@ -67,3 +67,35 @@ test('Use cents, require three comparable sales, reject invalid inputs',()=>{
  assert.equal(estimate('20;15;12.05;7').median,1353);
  for(const sample of ['1;2','1;-2;3','1;2;0','1;2;3€'])assert.ok(estimate(sample).error);
 });
+function pricing(){
+ const c=load();c.money=n=>String(n);
+ vm.runInNewContext(fs.readFileSync('comic-grades.js','utf8'),c);
+ const g=c.MCGrades;
+ const x={status:'In Collection',catalogHeader:'Serie',issueNr:'1',publisher:'Fórum',publicationDate:'1992-06',volume:'1',condition:'10 · Impecable'};
+ const now=new Date().toISOString().slice(0,10);
+ x.marketSales={key:g.fingerprint(x),confirmed:true,raw:[15,13,16].map((p,i)=>now+';'+p+';sale-'+i).join('\n')};
+ return {x,g,now};
+}
+test('Require identity, publication year, personal grade and matching sales',()=>{
+ const {x,g}=pricing();
+ assert.equal(g.analyze(x).result.median,1500);
+ for(const key of ['publisher','catalogHeader','issueNr','publicationDate','volume','condition']){
+  const y={...x,[key]:''};assert.ok(g.missing(y).length);assert.equal(g.analyze(y).result,null);
+ }
+ assert.equal(g.analyze({...x,condition:'9 · Casi nuevo'}).result,null);
+ assert.equal(g.analyze({...x,volume:'2'}).result,null);
+ assert.equal(g.analyze({...x,publicationDate:'-1'}).result,null);
+ assert.equal(g.analyze({...x,marketSales:{...x.marketSales,confirmed:false}}).result,null);
+ assert.equal(g.missing({...x,volume:'',catalogHeader:'Serie Vol. II'}).length,0);
+});
+test('Reject duplicate, stale, future or invalid sales and never count manual estimates as evidence',()=>{
+ const {x,g,now}=pricing();
+ x.marketSales.raw=[now+';14;abc',now+';14;ABC','2010-01-01;50;def','2099-01-01;15;ghi','2026-02-31;150;bad',now+';0;xyz'].join('\n');
+ const a=g.analyze({...x,estimated:100});
+ assert.equal(a.need,2);assert.equal(a.result,null);assert.equal(a.warnings.length,3);
+});
+test('Only sum qualified owned items and label partial totals',()=>{
+ const {x,g}=pricing();
+ const o=g.overview([x,{...x,marketSales:null,estimated:50},{...x,status:'On Wish List'}]);
+ assert.match(o,/1 de 2/);assert.match(o,/Subtotal parcial 15/);assert.match(o,/ventas insuficientes \(1\)/);
+});
