@@ -177,7 +177,7 @@
     if(exact){
       const matches=result.enriched.filter(c=>window.mcStrictCoverMatch({...q,startYear:'1954'},c,true)&&
         (!c.data.publicationDate||!exact.data.publicationDate||c.data.publicationDate===exact.data.publicationDate));
-      if(matches.length===1)Object.assign(exact.data,mcCredits(matches[0].data));
+      if(matches.length===1)exact.data=mcJoinEdition(exact.data,matches[0].data);
       if(batch)return {...result,enriched:[exact],approved:true};
       result.enriched=[exact,...result.enriched.filter(c=>c.data.coverUrl!==exact.data.coverUrl)];
     }
@@ -203,11 +203,19 @@
     if(mcSEIssue(q.issueNr)==='0'&&mcUnnumbered(d.issueNr)){
       if(!mcSameBook(q,d))return null;
     }else if(!empty(q.issueNr)&&!empty(d.issueNr)&&!mcSEIssueExact(q.issueNr,d.issueNr)&&!(mcUnnumbered(q.issueNr)&&mcUnnumbered(d.issueNr)))return null;
+    // A single documented Maestro issue can identify an older collection without a volume.
+    const series=q.catalogHeader||q.series;
+    if(d.documentedMaster&&d.gcdId&&d.creditSource&&d.bookStories?.length&&q.publisher&&d.publisher&&series&&
+       mcSENorm(series)===mcSENorm(d.series)&&mcSENorm(mcSECanonPub(q.publisher))===mcSENorm(mcSECanonPub(d.publisher))&&
+       mcSEIssueExact(q.issueNr,d.issueNr)&&!q.isbn&&!q.stage&&!q.volume&&!q.edition&&
+       (!q.publicationDate||String(d.publicationDate||'').startsWith(q.publicationDate))&&
+       (!q.title||[series,d.title].some(t=>mcSENorm(t)===mcSENorm(q.title))))return c;
     if(!window.mcStrictCoverMatch(q,c,true))return null;
     if(!q.isbn&&Number(c.score||0)<9000&&!(d.gcdId&&q.startYear))return null;
     return c;
   }
   function fill(row,d){
+    if(typeof mcFillBibliography==='function')return mcFillBibliography(row,d);
     const next={...row},known=mcCredits(row);
     let changed=false;
     for(const k of ['publisher','catalogHeader','series','title','subtitle','volume','stage','startYear','edition','pages','format','publicationDate','color','isbn']){

@@ -135,18 +135,19 @@
 
   window.mcLookupEdition=async function(x,{overlay=null,active=()=>true,menu=false,batch=false,context={}}={}){
       const zero=issue(x.issueNr??x.issue)==='0';
-      let base=await BASE_SEARCH(x,zero||menu,context),list=(base||[]).filter(hasCover),rows=[];
+      let base=await BASE_SEARCH(x,true,context),list=(base||[]).filter(hasCover),rows=[];
       if(zero&&!base.length&&!overlay?.data){
         base=await mcUnnumberedCandidates(x,context);
         list=base;
       }
       if(!active())return;
       // Preserve competing editions even if only one of them has a cover.
-      if(menu&&base.length>1)list=base;
+      if(base.length>1)list=base;
       if(overlay?.data){
-        const same=base.find(c=>c.data.gcdId&&c.data.gcdId===overlay.data.gcdId);
-        if(same)Object.assign(overlay.data,mcCredits(overlay.data,same.data));
-        list=[overlay,...list.filter(c=>c!==same)];
+        const same=base.find(c=>c.data.gcdId&&c.data.gcdId===overlay.data.gcdId)||
+          (base.length===1&&(!base[0].data.gcdId||!overlay.data.gcdId)&&mcSameBook(base[0].data,overlay.data)?base[0]:null);
+        if(same)overlay.data=mcJoinEdition(overlay.data,same.data);
+        list=[overlay,...base.filter(c=>c!==same)];
       }
       if(!list.length)rows=base.length?base:await dataOnly(x,context);
       if(!rows.length&&base?.length)rows=base;
@@ -172,6 +173,11 @@
       if(!list.length)list=rows.length?rows:base;
       if(!mcBookCode(x)&&!list.some(c=>mcGcdId(c.data)||mcBookCode(c.data))){
         list=[...list,...await mcGcdByNumber(x,errors,context.gcdCache)];
+      }
+      for(const c of list){
+        const matches=rows.filter(r=>r!==c&&((mcGcdId(c.data)&&mcGcdId(c.data)===mcGcdId(r.data))||
+          (!mcGcdId(c.data)&&mcSameBook(c.data,r.data))));
+        if(matches.length===1)c.data=mcJoinEdition(c.data,matches[0].data);
       }
       const enriched=await mcEnrichEditions(x,list||[],errors,{cache:context.gcdCache});
       if(!active())return;
