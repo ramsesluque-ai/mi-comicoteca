@@ -5,8 +5,8 @@ function load(search=''){
  for(const path of ['collection-editions.js','reference-book.js'])vm.runInNewContext(fs.readFileSync(path,'utf8'),c);
  return c;
 }
-test('Public valuation and separate book and wallpaper previews',()=>{
- assert.equal(load().MCEditions.phase,1);
+test('Public valuation and book with wallpaper preview',()=>{
+ assert.equal(load().MCEditions.phase,2);
  assert.equal(load('?avance=libro').MCEditions.phase,2);
  assert.equal(load('?avance=fondos').MCEditions.phase,3);
 });
@@ -51,4 +51,19 @@ test('Each story needs its own credits and plot. Printing in color is not a colo
  const html=b.build(m.group([row]),'Serie','',new Map());
  assert.equal(html.match(/<dt>Colorista/g).length,2);
  assert.ok(html.includes('La investigación')&&html.includes('El desenlace'));
+});
+test('User grades retain legacy values and support the full scale',()=>{
+ const c=load();c.sel=(id,label,v,options)=>JSON.stringify(options);
+ vm.runInNewContext(fs.readFileSync('comic-grades.js','utf8'),c);
+ const options=JSON.parse(c.MCGrades.field('Original'));
+ assert.equal(options[1][0],'10 · Impecable');
+ assert.equal(options.at(-1)[0],'Original');
+ assert.ok(options.some(([k])=>k==='0,5 · Malo'));
+});
+test('Use cents, require three comparable sales, reject invalid inputs',()=>{
+ const c=load();vm.runInNewContext(fs.readFileSync('comic-grades.js','utf8'),c);
+ const estimate=c.MCGrades.estimate;
+ assert.equal(estimate('80; 5; 10,05').median,1005);
+ assert.equal(estimate('20;15;12.05;7').median,1353);
+ for(const sample of ['1;2','1;-2;3','1;2;0','1;2;3€'])assert.ok(estimate(sample).error);
 });

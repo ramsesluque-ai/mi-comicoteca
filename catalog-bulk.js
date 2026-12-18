@@ -1,15 +1,14 @@
 'use strict';
 /* Catalog batch operations and list/card switch. Only personal comics are modified. */
 (function(){
-  const selected=new Set();
+  const selected=new Set();let amounts=new Map();
   let view='cards';
   const originalView=catalogView;
   const originalRender=renderCat;
   const idSafe=id=>String(id).replace(/\\/g,'\\\\').replace(/"/g,'\\"');
-  const getVisible=async(wish)=>filtered(await allStore('comics'),wish);
   const label=x=>[x.publisher,x.catalogHeader||x.series,issueNumberLabel(x)].filter(Boolean).join(' · ');
   function toolbar(wish){
-    return '<div class="mc-catalog-tools"><div class="mc-catalog-modes"><button type="button" class="btn sm" data-mc-view="cards" aria-pressed="'+(view==='cards')+'">▦ Fichas</button><button type="button" class="btn sm" data-mc-view="list" aria-pressed="'+(view==='list')+'">☷ Lista</button></div><label class="mc-catalog-check"><input type="checkbox" id="mc-select-page"> Seleccionar página</label><span id="mc-selection-count" aria-live="polite"></span><select id="mc-bulk-action" aria-label="Acción sobre los seleccionados"><option value="">Acción sobre seleccionados…</option><option value="In Collection">Pasar a colección</option><option value="On Wish List">Pasar a wishlist</option><option value="other">Cambiar estado</option><option value="publisher">Cambiar editorial</option><option value="universe">Cambiar universo</option><option value="character">Cambiar personaje</option><option value="arc">Cambiar arco argumental</option><option value="tags">Añadir tags</option><option value="delete">Eliminar del catálogo personal</option></select><button type="button" class="btn sm primary" id="mc-apply-bulk">Aplicar</button></div>';
+    return '<div class="mc-catalog-tools"><div class="mc-catalog-modes"><button type="button" class="btn sm" data-mc-view="cards" aria-pressed="'+(view==='cards')+'">▦ Fichas</button><button type="button" class="btn sm" data-mc-view="list" aria-pressed="'+(view==='list')+'">☷ Lista</button></div><label class="mc-catalog-check"><input type="checkbox" id="mc-select-page"> Seleccionar página</label><span id="mc-selection-count" aria-live="polite"></span><select id="mc-bulk-action" aria-label="Acción sobre los seleccionados"><option value="">Acción sobre seleccionados…</option><option value="In Collection">Pasar a colección</option><option value="On Wish List">Pasar a wishlist</option><option value="other">Cambiar estado</option><option value="condition">Cambiar estado físico</option><option value="publisher">Cambiar editorial</option><option value="universe">Cambiar universo</option><option value="character">Cambiar personaje</option><option value="arc">Cambiar arco argumental</option><option value="tags">Añadir tags</option><option value="delete">Eliminar del catálogo personal</option></select><button type="button" class="btn sm primary" id="mc-apply-bulk">Aplicar</button></div>';
   }
   catalogView=async function(wish=false){
     const html=await originalView(wish);
@@ -32,7 +31,11 @@
   }
   function updateCount(){
     const count=document.getElementById('mc-selection-count');
-    if(count)count.textContent=selected.size+' seleccionados';
+    if(count){
+      const picks=[...selected].map(id=>amounts.get(String(id))).filter(Boolean);
+      const s=window.MCEditions?.stats(picks);
+      count.textContent=selected.size+' seleccionados'+(selected.size&&s?' · '+(s.count?money(s.total/100):'Sin valorar')+' · '+s.count+' valorados · '+(selected.size-s.count)+((selected.size-s.count)===1?' pendiente':' pendientes'):'');
+    }
     document.querySelectorAll('#catbody [data-mc-select]').forEach(el=>{el.checked=selected.has(el.dataset.mcSelect)});
     const scope=view==='list'?document.querySelector('#catbody .mc-catalog-list'):document.querySelector('#catbody .record-grid');
     const all=[...(scope?.querySelectorAll('[data-mc-select]')||[])];
@@ -40,12 +43,13 @@
     if(selectPage){selectPage.checked=!!all.length&&all.every(x=>x.checked);selectPage.indeterminate=all.some(x=>x.checked)&&!selectPage.checked}
   }
   function listHTML(rows){
-    return '<div class="mc-catalog-list" role="table" aria-label="Listado de cómics">'+rows.map(x=>'<div class="mc-catalog-list-row" role="row"><input type="checkbox" data-mc-select="'+esc(x.id)+'" onclick="event.stopPropagation()" aria-label="Seleccionar '+esc(label(x))+'"><div class="mc-catalog-list-cover">'+img(x,'cover cardcover')+'</div><div class="mc-catalog-list-info"><strong>'+esc(x.catalogHeader||x.series||x.title||'Sin cabecera')+'</strong><small>'+esc([x.publisher,x.volume&&('Vol. '+x.volume),x.startYear,issueNumberLabel(x)].filter(Boolean).join(' · '))+'</small><small>'+esc(x.title||'')+'</small></div><div class="mc-catalog-list-status">'+statusPill(x.status)+'</div><button type="button" class="btn sm" data-mc-edit="'+esc(x.id)+'">Editar</button></div>').join('')+'</div>';
+    return '<div class="mc-catalog-list" role="table" aria-label="Listado de cómics">'+rows.map(x=>'<div class="mc-catalog-list-row" role="row"><input type="checkbox" data-mc-select="'+esc(x.id)+'" onclick="event.stopPropagation()" aria-label="Seleccionar '+esc(label(x))+'"><div class="mc-catalog-list-cover">'+img(x,'cover cardcover')+'</div><div class="mc-catalog-list-info"><strong>'+esc(x.catalogHeader||x.series||x.title||'Sin cabecera')+'</strong><small>'+esc([x.publisher,x.volume&&('Vol. '+x.volume),x.startYear,issueNumberLabel(x)].filter(Boolean).join(' · '))+'</small><small>'+esc(x.title||'')+'</small><small>Estado físico · '+esc(x.condition||'Sin evaluar')+'</small></div><div class="mc-catalog-list-status">'+statusPill(x.status)+'</div><button type="button" class="btn sm" data-mc-edit="'+esc(x.id)+'">Editar</button></div>').join('')+'</div>';
   }
   // Keep legacy group untouched: both classification fields are independent.
   function applyBulkChange(row,action,value){
     const next={...row};
     if(['In Collection','On Wish List'].includes(action))next.status=action;
+    else if(action==='condition')next.condition=value==='__clear'?'':value;
     else if(action==='other')next.status=value;
     else if(action==='tags'){
       const old=String(row.tags||'').split(/[,;]/).map(t=>t.trim()).filter(Boolean);
@@ -61,10 +65,10 @@
     const action=document.getElementById('mc-bulk-action')?.value;
     if(!action){toast('Elige una acción');return}
     if(!selected.size){toast('Selecciona al menos un cómic');return}
-    const labels={'In Collection':'Pasar a colección','On Wish List':'Pasar a wishlist',other:'Cambiar estado',publisher:'Cambiar editorial',universe:'Cambiar universo',character:'Cambiar personaje',arc:'Cambiar arco argumental',tags:'Añadir tags',delete:'Eliminar del catálogo personal'};
+    const labels={'In Collection':'Pasar a colección','On Wish List':'Pasar a wishlist',other:'Cambiar estado',condition:'Cambiar estado físico · nota personal',publisher:'Cambiar editorial',universe:'Cambiar universo',character:'Cambiar personaje',arc:'Cambiar arco argumental',tags:'Añadir tags',delete:'Eliminar del catálogo personal'};
     if(!Object.prototype.hasOwnProperty.call(labels,action)){toast('Acción no disponible');return}
     const needsValue=!['In Collection','On Wish List','delete'].includes(action);
-    const choices=action==='other'?'<select id="mc-bulk-value"><option value="">Selecciona el estado…</option><option value="In Collection">En colección</option><option value="On Wish List">Wishlist</option><option value="For Sale">En venta</option><option value="Sold">Vendido</option><option value="On Loan">Prestado</option></select>':'<input id="mc-bulk-value" type="text" maxlength="250" placeholder="'+esc(({publisher:'Nueva editorial',universe:'Nuevo universo (p. ej. DC)',character:'Nuevo personaje (p. ej. Batman)',arc:'Nuevo arco argumental',tags:'Tags a añadir'})[action]||'Nuevo valor')+'">';
+    const choices=action==='condition'?MCGrades.bulk():action==='other'?'<select id="mc-bulk-value"><option value="">Selecciona el estado…</option><option value="In Collection">En colección</option><option value="On Wish List">Wishlist</option><option value="For Sale">En venta</option><option value="Sold">Vendido</option><option value="On Loan">Prestado</option></select>':'<input id="mc-bulk-value" type="text" maxlength="250" placeholder="'+esc(({publisher:'Nueva editorial',universe:'Nuevo universo (p. ej. DC)',character:'Nuevo personaje (p. ej. Batman)',arc:'Nuevo arco argumental',tags:'Tags a añadir'})[action]||'Nuevo valor')+'">';
     const host=document.createElement('div');
     host.id='mc-bulk-dialog';
     host.className='mc-bulk-dialog';
@@ -170,7 +174,8 @@
     const out=await originalRender(wish);
     const root=document.getElementById('catbody');
     if(!root)return out;
-    const visible=await getVisible(wish);
+    const all=await allStore('comics'),visible=filtered(all,wish);
+    amounts=new Map(all.map(r=>[String(r.id),{estimated:r.estimated,condition:r.condition}]));
     currentRows=visible.slice((page-1)*PAGE,page*PAGE);
     // app6 renders .record-grid > .record-card with an EXISTING native checkbox.
     // Never prepend a second checkbox: that produced two competing selection systems.
@@ -182,6 +187,12 @@
       if(!input)return;
       input.removeAttribute('onchange'); // legacy mcPick uses a separate Set
       input.dataset.mcSelect=String(id);
+      const info=card.querySelector('.record-info');
+      if(info&&!info.querySelector('[data-grade]')){
+        const grade=document.createElement('div');grade.dataset.grade='';grade.className='record-sub';
+        grade.textContent='Estado físico · '+(amounts.get(String(id))?.condition||'Sin evaluar');
+        const foot=info.querySelector('.record-foot');if(foot)foot.before(grade);else info.append(grade);
+      }
       input.checked=selected.has(String(id));
       input.addEventListener('click',event=>event.stopPropagation());
       input.addEventListener('change',event=>{

@@ -111,7 +111,7 @@
   function detail(g,pending){
    const items=book&&q('[data-missing]').checked?g.items.filter(x=>gaps(x).length):pending?g.items.filter(x=>!cash(x.estimated)):g.items;
    return '<div class="edIssues">'+items.slice(0,shown).map(x=>{
-    const info=book?(gaps(x).join(', ')||'Apta · con argumento'):[value(cash(x.estimated)),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
+    const info=book?(gaps(x).join(', ')||'Apta · con argumento'):[x.condition||'Sin evaluar',value(cash(x.estimated)),cash(x.paid)?'Coste '+euros(cash(x.paid)):''].filter(Boolean).join(' · ');
     return '<button data-id="'+esc(x.id)+'"><span>'+esc(label(x))+'</span><span>'+esc(info)+' ›</span></button>';
    }).join('')+(items.length>shown?'<button data-next>Más ejemplares</button>':'')+'</div>';
   }
@@ -135,7 +135,7 @@
     `<h2>Valor de tu colección</h2><h3>${value(a.total)}</h3><p>${a.count} de ${rows.length} ejemplares valorados · ${a.missing} pendientes</p>
     <progress max="${rows.length||1}" value="${a.count}"></progress>
     <p>${a.matched?'En '+a.matched+' ejemplares con ambos importes, pagaste '+euros(a.paid)+' y estimas '+euros(a.paid+a.delta)+'. Diferencia <b>'+euros(a.delta)+'</b>.':'Añade el precio pagado y el valor estimado para compararlos.'}</p>
-    <p>Se suman tus estimaciones positivas. Los importes vacíos o a cero quedan pendientes. No se consultan precios de mercado. Abre una colección y pulsa un ejemplar para editarlo.</p>`;
+    <p>Se suman los valores guardados. Puedes calcular la mediana de ventas comparables en cada ficha. Los importes vacíos o a cero quedan pendientes. No se consultan precios de mercado. Abre una colección y pulsa un ejemplar para editarlo.</p>`;
    paint();
   }
   d.onclose=()=>d.remove();
@@ -174,7 +174,8 @@
   link.onclick=()=>open(true);
   collections.after(link);
  }
+ window.MCEditions={phase,open,summary,stats,group,gaps,publisherKey,number,source,bibliography};
+ if(typeof document==='undefined')return;
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addBookLink,{once:true});
  else addBookLink();
- window.MCEditions={phase,open,summary,stats,group,gaps,publisherKey,number,source,bibliography};
 })();
