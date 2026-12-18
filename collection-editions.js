@@ -1,7 +1,7 @@
 'use strict';
 (()=>{
  const preview=new URLSearchParams(location.search).get('avance');
- const phase=preview==='fondos'?3:preview==='libro'?2:1;
+ const phase=preview==='fondos'?3:2;
  const clean=v=>String(v??'').trim();
  const field=v=>/^(sin (datos?|identificar|editorial|cabecera|título)|desconocid[oa]|s\/n|—|-|n\/a)$/i.test(clean(v))?'':clean(v);
  const title=x=>field(x.catalogHeader)||field(x.series);
@@ -165,5 +165,16 @@
   };
   document.body.append(d);tab(book);d.showModal();
  }
+ function addBookLink(){
+  const collections=document.querySelector('.nav button[data-v="series"]');
+  if(!collections||document.getElementById('mcBookNav'))return;
+  const link=document.createElement('button');
+  link.id='mcBookNav';link.type='button';link.textContent='Mi catálogo PDF';
+  link.setAttribute('aria-haspopup','dialog');
+  link.onclick=()=>open(true);
+  collections.after(link);
+ }
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addBookLink,{once:true});
+ else addBookLink();
  window.MCEditions={phase,open,summary,stats,group,gaps,publisherKey,number,source,bibliography};
 })();
