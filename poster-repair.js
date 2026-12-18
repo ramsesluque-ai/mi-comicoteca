@@ -4,10 +4,12 @@
 self.onmessage=({data:{pixels,mask,w,h}})=>{
  const n=w*h,remaining=new Uint8Array(n),distance=new Uint16Array(n);
  const queue=new Int32Array(n);
+ const sample=new Uint8Array(n);let guided=false;
  let count=0,end=0,seed=42;
  function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
  for(let i=0;i<n;i++){
-  if(mask[4*i+3]){remaining[i]=1;count++}
+  if(mask[4*i+3]>127&&mask[4*i+1]>mask[4*i]){sample[i]=1;guided=true}
+  if(mask[4*i+3]&&!sample[i]&&mask[4*i+1]<=mask[4*i]){remaining[i]=1;count++}
   else {distance[i]=1;queue[end++]=i}
  }
  if(!count||count>n*.65){postMessage({error:count?'Reduce la zona marcada para conservar más dibujo.':'Marca los textos que quieres quitar.'});return}
@@ -25,7 +27,7 @@ self.onmessage=({data:{pixels,mask,w,h}})=>{
  for(let y=0;y<h;y++){
   let sum=0;
   for(let x=0;x<w;x++){
-   sum+=remaining[y*w+x];integral[(y+1)*stride+x+1]=sum+integral[y*stride+x+1];
+   sum+=guided?1-sample[y*w+x]:remaining[y*w+x];integral[(y+1)*stride+x+1]=sum+integral[y*stride+x+1];
   }
  }
  function clean(x,y){
@@ -33,7 +35,19 @@ self.onmessage=({data:{pixels,mask,w,h}})=>{
   return !(integral[b+r]-integral[b+l]-integral[t+r]+integral[t+l]);
  }
  for(let y=radius;y<h-radius;y+=pitch)for(let x=radius;x<w-radius;x+=pitch)if(clean(x,y))donors.push(y*w+x);
- if(!donors.length){postMessage({error:'Deja algo más de fondo libre para reconstruir la zona.'});return}
+ if(!donors.length){postMessage({error:guided?'Amplía la muestra verde con un pincel más grueso.':'Deja algo más de fondo libre para reconstruir la zona.'});return}
+ // Assign every location its nearest safe patch. Keep sky and buildings apart.
+ const nearest=guided?new Int32Array(n).fill(-1):null;
+ if(guided){
+  const q=new Int32Array(n);let tail=0;
+  for(const p of donors){nearest[p]=p;q[tail++]=p}
+  function spread(i,p){if(nearest[i]===-1){nearest[i]=p;q[tail++]=i}}
+  for(let j=0;j<tail;j++){
+   const i=q[j],p=nearest[i],x=i%w;
+   if(x)spread(i-1,p);if(x+1<w)spread(i+1,p);
+   if(i>=w)spread(i-w,p);if(i+w<n)spread(i+w,p);
+  }
+ }
  const offsets=new Int32Array(400);
  for(let j=first;j<end;j++){
   const i=queue[j];if(!remaining[i])continue;
@@ -45,7 +59,12 @@ self.onmessage=({data:{pixels,mask,w,h}})=>{
   let best=Infinity,from=donors[0];
   for(let k=0;k<88;k++){
    let p;
-   if(k<48){
+   if(guided){
+    const dx=Math.round((random()*2-1)*radius*5),dy=Math.round((random()*2-1)*radius*5);
+    const a=Math.max(0,Math.min(w-1,x+dx)),b=Math.max(0,Math.min(h-1,y+dy));
+    p=k?nearest[b*w+a]:nearest[i];
+    if(k&&Math.abs(p%w-nearest[i]%w)+Math.abs(Math.floor(p/w)-Math.floor(nearest[i]/w))>radius*9)continue;
+   }else if(k<48){
     const spread=distance[i]+radius*(k<20?4:14);
     const a=Math.max(radius,Math.min(w-radius-1,Math.round(x+(random()*2-1)*spread)));
     const b=Math.max(radius,Math.min(h-radius-1,Math.round(y+(random()*2-1)*spread)));
@@ -69,7 +88,7 @@ self.onmessage=({data:{pixels,mask,w,h}})=>{
  }
  // Feather seams inside the selection without softening the rest.
  for(let pass=0;pass<2;pass++)for(let j=first;j<end;j++){
-  const i=queue[j];if(i<w||i>=n-w||i%w===0||i%w===w-1)continue;
+  const i=queue[j];if(guided&&distance[i]<=2)continue;if(i<w||i>=n-w||i%w===0||i%w===w-1)continue;
   for(let c=0;c<3;c++){
    const k=i*4+c;
    pixels[k]=(4*pixels[k]+pixels[k-4]+pixels[k+4]+pixels[k-w*4]+pixels[k+w*4])/8;

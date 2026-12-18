@@ -111,7 +111,7 @@
   dlg.innerHTML=`<header><strong class="caption"></strong>
    <button data-act="minus" aria-label="Alejar">−</button><button data-act="fit">Ajustar</button><button data-act="plus" aria-label="Acercar">+</button>
    <button data-act="close" aria-label="Cerrar visor" autofocus>×</button></header>
-   <div class="tools" hidden><button data-act="paint">Marcar</button><button data-act="erase">Restar</button><button data-act="pan">Mover</button>
+   <div class="tools" hidden><button data-act="paint">Marcar</button><button data-act="source">Fondo de muestra</button><button data-act="erase">Restar</button><button data-act="pan">Mover</button>
     <label class="size">Pincel <input aria-label="Tamaño del pincel" type="range" min="1" max="24" value="7"></label>
     <button data-act="suggest">Zonas típicas</button><button data-act="undo">Deshacer</button><button data-act="clear">Limpiar</button></div>
    <div class="viewport"><div class="surface"><img referrerpolicy="no-referrer" alt="Portada ampliada"><canvas hidden class="art"></canvas><canvas hidden class="mask"></canvas></div></div>
@@ -151,6 +151,7 @@
    brush.clearRect(0,0,mask.width,mask.height);
    brush.lineCap=brush.lineJoin='round';brush.fillStyle=brush.strokeStyle='#ff594e';
    for(const s of strokes){
+    brush.strokeStyle=brush.fillStyle=s.source?'#00ff84':'#ff594e';
     brush.globalCompositeOperation=s.erase?'destination-out':'source-over';
     if(s.rect){brush.fillRect(...s.rect);continue}
     brush.lineWidth=s.width;brush.beginPath();brush.moveTo(...s.points[0]);
@@ -158,24 +159,24 @@
     brush.stroke();
    }
    btn('undo').disabled=!strokes.length;
-   btn('apply').disabled=!strokes.length;
+   btn('apply').disabled=!strokes.some(s=>!s.source&&!s.erase);
   }
   function selectTool(t){
-   tool=t;mask.style.pointerEvents=t==='pan'?'none':'auto';for(const a of ['paint','erase','pan'])btn(a).setAttribute('aria-pressed',String(t===a));
+   tool=t;mask.style.pointerEvents=t==='pan'?'none':'auto';for(const a of ['paint','source','erase','pan'])btn(a).setAttribute('aria-pressed',String(t===a));
   }
   function suggest(){
    const w=mask.width,h=mask.height;
    strokes=[{rect:[0,0,w,h*.24]},{rect:[0,0,w*.19,h*.35]},{rect:[0,h*.795,w*.35,h*.21]},{rect:[w*.69,h*.91,w*.31,h*.09]}];
-   selectTool('paint');draw();
+   selectTool('paint');draw();hint.textContent='Estas franjas son aproximadas. Usa «Restar» donde cubran el dibujo.';
   }
   function editor(){
    if(!base){
     const scale=Math.min(1,(sample?540:2048)/Math.max(pic.naturalWidth,pic.naturalHeight));
     mask.width=art.width=Math.round(pic.naturalWidth*scale);mask.height=art.height=Math.round(pic.naturalHeight*scale);
     ctx.drawImage(pic,0,0,art.width,art.height);base=ctx.getImageData(0,0,art.width,art.height);
-    suggest();
+    selectTool('paint');draw();
    }
-   show('mask','Se quitará lo marcado en rojo. Pinta los textos y usa «Restar» para proteger el dibujo. El original se conserva.');
+   show('mask','Marca solo el texto en rojo. Con «Fondo de muestra» pinta en verde el fondo que quieres copiar cerca de cada rótulo.');
   }
   function point(e){
    const b=mask.getBoundingClientRect();
@@ -184,7 +185,7 @@
   mask.onpointerdown=e=>{
    if(current||!e.isPrimary)return;
    mask.setPointerCapture(e.pointerId);
-   current={points:[point(e)],width:mask.width*Number(el('[type=range]').value)/100,erase:tool==='erase'};
+   current={points:[point(e)],width:mask.width*Number(el('[type=range]').value)/100,source:tool==='source',erase:tool==='erase'};
    strokes.push(current);draw();
   };
   mask.onpointermove=e=>{if(current&&e.isPrimary){current.points.push(point(e));draw()}};
@@ -196,7 +197,7 @@
    const w=art.width,h=art.height;
    const pixels=base.data.slice(),marks=brush.getImageData(0,0,w,h).data;
    show('busy','Reconstruyendo el fondo en este dispositivo…');
-   worker=new Worker('poster-repair.js?v=20261217-1');
+   worker=new Worker('poster-repair.js?v=20261218-bg1');
    worker.onerror=()=>{worker.terminate();show('mask','No se pudo completar el retoque. Vuelve a intentarlo.')};
    worker.onmessage=({data})=>{
     worker.terminate();
@@ -245,7 +246,10 @@
     }
     if(action==='edit'||action==='back')editor();
     if(action==='suggest')suggest();
-    if(action==='paint'||action==='erase'||action==='pan')selectTool(action);
+    if(['paint','source','erase','pan'].includes(action)){
+     selectTool(action);
+     hint.textContent={paint:'Marca en rojo el texto sin tocar el dibujo.',source:'Pinta en verde una zona limpia cerca de cada texto. Por ejemplo, cielo arriba y edificios abajo.',erase:'Retira las marcas rojas o verdes para proteger el dibujo.',pan:'Desplázate por la portada ampliada.'}[action];
+    }
     if(action==='undo'){strokes.pop();draw()}
     if(action==='clear'){strokes=[];selectTool('paint');draw()}
     if(action==='apply')repair();
