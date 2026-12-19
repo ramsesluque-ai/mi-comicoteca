@@ -111,99 +111,33 @@ window.MCGrades=(()=>{
   if(owned.length!==rows.length)lines.push('Solo se incluyen ejemplares en propiedad');
   return lines.join(' · ');
  }
- function panel(){
-  return `<section class="field span4" id="mcCompareSales" style="display:block;border:1px solid #71869b66;border-radius:12px;padding:12px">
-  <strong>Valoración por ventas</strong>
-  <div id="mcSaleSummary" role="status" style="margin:6px 0;line-height:1.55"></div>
-  <details><summary style="cursor:pointer">Revisar edición y añadir ventas</summary>
-  <p id="mcSaleContext"></p><a id="mcEditionRef" target="_blank" rel="noopener noreferrer" hidden>Consultar fuente de la edición ↗</a>
-  <label id="mcYearLabel" for="mcIssueYear">Si solo sabes el año de publicación del número, indícalo aquí
-  <input id="mcIssueYear" inputmode="numeric" maxlength="4" placeholder="AAAA"></label>
-  <label for="mcSaleKey">Hito o rareza documentada (opcional)</label>
-  <input id="mcSaleKey" maxlength="160" placeholder="Primera aparición, tirada limitada, variante…">
-  <p>Compara ventas individuales en euros de los últimos 365 días. Comprueba país, año, tirada, personaje y variante. Excluye envíos, lotes y anuncios sin vender. El año y los hitos ayudan a identificar el ejemplar y no añaden una prima fija.</p>
-  <a id="mcSaleSearch" target="_blank" rel="noopener noreferrer">Vendidos en eBay España ↗</a> · <a href="https://www.todocoleccion.net/orientaprecios" target="_blank" rel="noopener noreferrer">Orientaprecios de todocoleccion ↗</a>
-  <div style="margin-top:12px"><label for="mcSaleFile">Importar ventas de este número en euros (CSV o TSV)</label>
-  <a download="ventas.csv" href="data:text/csv;charset=utf-8,fecha%3Bprecio_eur%3Breferencia%0D%0A">Descargar plantilla</a>
-  <input id="mcSaleFile" type="file" accept=".csv,.tsv"><small id="mcSaleInfo" role="status">Usa DD/MM/AAAA y una referencia distinta por venta. Revisa las ventas antes de confirmar.</small></div>
-  <label for="mcSalePrices" style="display:block;margin-top:12px">Una venta por línea · fecha, precio y referencia única, separados por punto y coma o tabulador</label>
-  <textarea id="mcSalePrices" rows="4" maxlength="8000" placeholder="AAAA-MM-DD; 12,50; tienda y nº de venta"></textarea>
-  <label style="display:flex;gap:8px;align-items:center"><input id="mcSaleConfirm" style="width:auto" type="checkbox">He comprobado que son ventas cerradas de la misma edición, variante y conservación.</label>
-  <p><button type="button" class="btn sm" id="mcUseMedian" disabled>Copiar mediana al valor estimado</button></p>
-  <small>Referencias aportadas por ti. Guarda la ficha para conservarlas. El valor estimado manual solo se modifica si copias la mediana.</small>
-  </details></section>`;
+ function price(x){
+  if(x.estimated!=null&&String(x.estimated).trim())return x.estimated;
+  const amount=x.marketSales?.confirmed&&analyze(x).result?.median;
+  return amount?amount/100:'';
  }
- let collect;
- function changes(original){
-  const value=collect?.();
-  if(!value)return {};
-  if(!value.raw&&!value.note&&!original?.marketSales)return {};
-  return {marketSales:value};
- }
- function bind(original={}){
-  const el=id=>document.getElementById(id);
-  const price=el('m_estimated'),input=el('mcSalePrices'),out=el('mcSaleSummary'),use=el('mcUseMedian'),confirmSales=el('mcSaleConfirm'),note=el('mcSaleKey');
-  if(!price||!input||!out||!use||!confirmSales)return;
-  const saved=original.marketSales||{};
-  const partial=el('mcIssueYear');
-  const previous=original.publicationDate||original.publication_date||'';
-  if(/^\d{4}(-\d{2})?$/.test(previous))partial.value=previous.slice(0,4);
-  function read(){
-   const x={...original};
-   for(const key of keys)if(el('m_'+key))x[key]=el('m_'+key).value;
-   if(!x.publicationDate)x.publicationDate=partial.value;
-   x.issue=x.issueNr;
-   return x;
-  }
-  let key=saved.key||fingerprint(read());
-  input.value=saved.raw||'';note.value=saved.note||'';
-  confirmSales.checked=!!saved.confirmed&&key===fingerprint(read());
-  collect=()=>input.isConnected?{raw:input.value.trim(),note:note.value.trim(),key,confirmed:confirmSales.checked&&key===fingerprint(read())}:null;
+ function bindPrice(original){
+  const input=document.getElementById('m_estimated');
+  if(!input)return;
+  input.setAttribute('aria-label','Precio estimado (€)');
+  // Keep the computed amount separate from the owner's saved override.
   function refresh(){
-   el('mcYearLabel').hidden=!!el('m_publicationDate')?.value;
-   const x=read();
-   if(key!==fingerprint(x))confirmSales.checked=false;
-   x.marketSales=collect();
-   const a=analyze(x),r=a.result;
-   use.disabled=!r;
-   const context=[header(x),issue(x)&&'nº '+issue(x),x.publisher,year(x),x.volume,x.edition,x.character,x.condition].filter(Boolean).join(' · ');
-   el('mcSaleContext').textContent=context+(x.character?'':' · Personaje sin indicar (opcional)');
-   const source=evidence(x),ref=el('mcEditionRef');
-   ref.hidden=!source;if(source)ref.href=source;else ref.removeAttribute('href');
-   const link=el('mcSaleSearch');
-   link.hidden=!header(x)||!issue(x);
-   link.href='https://www.ebay.es/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw='+encodeURIComponent([header(x),issue(x),x.publisher,year(x),x.volume,x.edition].filter(Boolean).join(' '));
-   out.textContent=[r?'Mediana '+money(r.median/100)+' · '+r.n+' ventas de '+money(r.min/100)+' a '+money(r.max/100)+'.':a.messages.join(' '),...a.warnings].join(' ');
-   return r;
+   const x={...original,estimated:''};
+   for(const k of keys){
+    const el=document.getElementById('m_'+k);
+    if(el)x[k]=el.value;
+   }
+   if(!x.publicationDate&&/^\d{4}(-\d{2})?$/.test(original.publicationDate))x.publicationDate=original.publicationDate;
+   x.issue=x.issueNr;
+   const amount=price(x);
+   input.placeholder=amount?amount.toLocaleString('es-ES',{minimumFractionDigits:2}):'Sin valorar';
   }
-  const file=el('mcSaleFile'),info=el('mcSaleInfo');
-  if(file)file.onchange=async()=>{
-   const f=file.files[0];if(!f)return;
-   const before=fingerprint(read());
-   try{
-    if(f.size>64000)throw Error('El archivo supera 64 KB.');
-    const lines=saleFile(await f.text());
-    if(!input.isConnected||before!==fingerprint(read()))throw Error('El ejemplar ha cambiado. Vuelve a importar las ventas.');
-    const raw=[input.value.trim(),lines].filter(Boolean).join('\n');
-    if(raw.length>input.maxLength)throw Error('El archivo contiene demasiadas ventas para una ficha.');
-    const check=analyze({...read(),marketSales:{raw,key:before,confirmed:false}});
-    if(check.warnings.length)throw Error(check.warnings.join(' ')+' No se ha añadido ninguna fila. Revisa las referencias y fechas.');
-    input.value=raw;input.dispatchEvent(new Event('input',{bubbles:true}));
-    info.textContent=lines.split('\n').length+' filas añadidas. Verifica edición y estado, confirma las ventas y guarda la ficha.';
-   }catch(e){info.textContent=e.message}
-   finally{file.value=''}
-  };
-  partial.oninput=refresh;
-  input.oninput=()=>{confirmSales.checked=false;key=fingerprint(read());refresh()};
-  confirmSales.onchange=()=>{if(confirmSales.checked)key=fingerprint(read());refresh()};
-  for(const k of keys)for(const type of ['input','change'])el('m_'+k)?.addEventListener(type,refresh);
-  use.onclick=()=>{
-   const r=refresh();if(!r)return;
-   if(price.value&&!confirm('¿Sustituir la estimación anterior por '+money(r.median/100)+'?'))return;
-   price.value=(r.median/100).toFixed(2);
-   price.dispatchEvent(new Event('input',{bubbles:true}));
-  };
+  if(original.marketSales?.confirmed)for(const k of keys){
+   const el=document.getElementById('m_'+k);
+   el?.addEventListener('input',refresh);
+   el?.addEventListener('change',refresh);
+  }
   refresh();
  }
- return {saleFile,evidence,field,bulk,estimate,panel,bind,changes,analyze,missing,overview,report,fingerprint};
+ return {saleFile,evidence,field,bulk,estimate,price,bindPrice,analyze,missing,overview,report,fingerprint};
 })();

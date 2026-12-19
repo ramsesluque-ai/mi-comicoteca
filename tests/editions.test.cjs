@@ -118,3 +118,13 @@ test('Import euro sales from semicolon or TSV files, reject bad columns',()=>{
   assert.throws(()=>g.saleFile(file.replace('eur','usd')));
  }
 });
+test('Show one price, prefer saved overrides and disregard unmatched sales',()=>{
+ const {x,g}=pricing();
+ assert.equal(g.price(x),15);
+ assert.equal(g.price({...x,estimated:'18.50'}),'18.50');
+ assert.equal(g.price({...x,condition:''}),'');
+ assert.equal(g.price({...x,marketSales:null}),'');
+ for(const f of ['app3.js','app14.js','collection-editions.js','comic-grades.js']){
+  assert.doesNotMatch(fs.readFileSync(f,'utf8'),/mcSalePrices|mcCompareSales|Valoración por ventas|MCGrades\.(panel|report|overview)\(/);
+ }
+});
