@@ -28,13 +28,20 @@ window.MCGrades=(()=>{
  function fingerprint(x){
   return JSON.stringify([x.publisher,header(x),issue(x),x.volume,x.stage,x.startYear,year(x),x.edition,x.format,x.isbn,x.condition,x.variant,x.barcode].map(norm));
  }
+ function evidence(x){
+  const e=x.editionEvidence;
+  if(!e||!Array.isArray(e.series)||e.series.length!==5||!year(x)||e.year!==year(x)||e.number!==issue(x)||x.variant||x.variantOf)return '';
+  const group=[x.publisher,header(x),x.volume,x.stage,x.startYear];
+  if(!group.every((s,i)=>norm(s)===norm(e.series[i])))return '';
+  return /^https:\/\/(?:proyectodc\.com\/serie\.php\?item=\d+|www\.tebeosfera\.com\/numeros\/[\w.-]+\.html|fichas\.universomarvel\.com\/esp\/[\w.-]+\.html|marvex\.es\/public\/comic\/es\/[\w/-]+)$/.test(e.source)?e.source:'';
+ }
  function missing(x){
   const m=[];
   if(!clean(x.publisher))m.push('editorial');
   if(!header(x))m.push('cabecera');
   if(!issue(x))m.push('número');
   if(!year(x)||+year(x)>new Date().getFullYear())m.push('año de publicación del número');
-  if(![x.edition,x.volume,x.stage].some(clean)&&!(/\bvol(?:umen)?\.?\s*(?:[1-9]\d*|[ivxl]+)\b/i.test(header(x)))&&!/^([0-9]{9}[0-9X]|97[89]\d{10})$/i.test(clean(x.isbn).replace(/[ -]/g,'')))m.push('edición, volumen, etapa o ISBN');
+  if(!evidence(x)&&![x.edition,x.volume,x.stage].some(clean)&&!(/\bvol(?:umen)?\.?\s*(?:[1-9]\d*|[ivxl]+)\b/i.test(header(x)))&&!/^([0-9]{9}[0-9X]|97[89]\d{10})$/i.test(clean(x.isbn).replace(/[ -]/g,'')))m.push('edición, volumen, etapa o ISBN');
   if(!options.includes(x.condition))m.push('nota de estado físico');
   return m;
  }
@@ -97,7 +104,7 @@ window.MCGrades=(()=>{
   <strong>Valoración por ventas</strong>
   <div id="mcSaleSummary" role="status" style="margin:6px 0;line-height:1.55"></div>
   <details><summary style="cursor:pointer">Revisar edición y añadir ventas</summary>
-  <p id="mcSaleContext"></p>
+  <p id="mcSaleContext"></p><a id="mcEditionRef" target="_blank" rel="noopener noreferrer" hidden>Consultar fuente de la edición ↗</a>
   <label id="mcYearLabel" for="mcIssueYear">Si solo sabes el año de publicación del número, indícalo aquí
   <input id="mcIssueYear" inputmode="numeric" maxlength="4" placeholder="AAAA"></label>
   <label for="mcSaleKey">Hito o rareza documentada (opcional)</label>
@@ -146,6 +153,8 @@ window.MCGrades=(()=>{
    use.disabled=!r;
    const context=[header(x),issue(x)&&'nº '+issue(x),x.publisher,year(x),x.volume,x.edition,x.character,x.condition].filter(Boolean).join(' · ');
    el('mcSaleContext').textContent=context+(x.character?'':' · Personaje sin indicar (opcional)');
+   const source=evidence(x),ref=el('mcEditionRef');
+   ref.hidden=!source;if(source)ref.href=source;else ref.removeAttribute('href');
    const link=el('mcSaleSearch');
    link.hidden=!header(x)||!issue(x);
    link.href='https://www.ebay.es/sch/i.html?LH_Sold=1&LH_Complete=1&_nkw='+encodeURIComponent([header(x),issue(x),x.publisher,year(x),x.volume,x.edition].filter(Boolean).join(' '));
@@ -164,5 +173,5 @@ window.MCGrades=(()=>{
   };
   refresh();
  }
- return {field,bulk,estimate,panel,bind,changes,analyze,missing,overview,report,fingerprint};
+ return {evidence,field,bulk,estimate,panel,bind,changes,analyze,missing,overview,report,fingerprint};
 })();

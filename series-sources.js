@@ -44,13 +44,32 @@
  }
  const labels={tb:'Tebeosfera',um:'Universo Marvel',mv:'Marvex'};
  function compatible(date,other){
+  if(String(date)==='-1')return true;
   const a=String(date||'').replace(/(-00)+$/,''),b=String(other||'').replace(/(-00)+$/,'');
   return !a||!b||a===b||a.startsWith(b+'-')||b.startsWith(a+'-');
  }
  function sameTitle(x,d){
   return !key(x.title)||[x.catalogHeader,x.series,d.title,d.series].some(t=>key(t)===key(x.title));
  }
+ function dcLookup(x){
+  const n=String(x.issueNr||x.issue||'').trim();
+  if(!/^[1-9]\d{0,3}$/.test(n)||x.stage||x.variant||x.variantOf||x.edition||x.isbn||x.barcode)return;
+  const [base,v]=series(x.catalogHeader||x.series);
+  const publisher=p=>({edicioneszinco:'zinco',eccediciones:'ecc',grupoeditorialvid:'vid',planeta:'planetadeagostini'})[key(p)]||key(p);
+  const candidates=(window.mcDCDates||[]).filter(([,title,p,y,vol,dates])=>
+    key(title)===base&&publisher(p)===publisher(x.publisher)&&dates[n]&&
+    (!x.startYear||Number(x.startYear)===y)&&(!v||v===vol)&&(!x.volume||volume(x.volume)===vol)&&
+    (Number(x.startYear)===y||vol&&(v===vol||volume(x.volume)===vol))&&
+    (!x.publicationDate||String(x.publicationDate)==='-1'||compatible(x.publicationDate,dates[n])));
+  if(candidates.length!==1)return;
+  const [id,title,p,year,vol,dates]=candidates[0];
+  const d={publisher:x.publisher,series:x.catalogHeader||x.series,issueNr:n,publicationDate:dates[n],sourceUrl:'https://proyectodc.com/serie.php?item='+id};
+  const candidate=mcSECandidate('Proyecto DC · '+year,d,12000);
+  return {hit:{rule:[x.publisher,d.series,'dc','',title,vol,year]},candidate,confirmed:!/(especial|variante|retapado|anual)/i.test(x.title||'')};
+ }
  async function lookup(x,context,errors){
+  const calendar=dcLookup(x);
+  if(calendar)return calendar;
   const hit=match(x);
   if(!hit)return;
   const {id,nr,rule,explicit}=hit,[,h,src,,name,vol,year]=rule;
@@ -99,5 +118,5 @@
   if(mcGcdId(x))return list;
   return [...list,{...candidate,seriesExact:confirmed&&!list.length}];
  }
- window.mcSpanishSeries={lookup,combine,match};
+ window.mcSpanishSeries={lookup,combine,match,dcLookup};
 })();

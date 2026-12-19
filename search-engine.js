@@ -71,8 +71,14 @@ function mcFillBibliography(row,d){
    if(k==='bookStories'||(k==='synopsis'&&!blank(previous)))continue;
    let v=k==='catalogHeader'?d.series:extra[k]??d[k];
    if(k==='publicationDate')v=String(v||'').replace(/-00(-00)?$/,'');
-   if(blank(row[k])&&typeof v!=='object'&&mcSEBibliographic(v)&&v!=='was ongoing series'){
+   if((blank(row[k])||(k==='publicationDate'&&String(row[k])==='-1'))&&typeof v!=='object'&&mcSEBibliographic(v)&&v!=='was ongoing series'){
      next[k]=v;changed=true;
+   }
+ }
+ if(!row.editionEvidence&&d.sourceUrl?.startsWith?.('https://proyectodc.com/serie.php?item=')){
+   const hit=window.mcSpanishSeries?.dcLookup?.(row);
+   if(hit?.confirmed&&hit.candidate.data.sourceUrl===d.sourceUrl&&String(next.publicationDate||'').slice(0,4)===hit.candidate.data.publicationDate.slice(0,4)){
+     next.editionEvidence={series:[row.publisher,row.catalogHeader||row.series,row.volume,row.stage,row.startYear],number:String(row.issueNr||row.issue),year:String(next.publicationDate).slice(0,4),source:d.sourceUrl};changed=true;
    }
  }
  if(!row.bookStories?.length&&extra.bookStories&&(blank(previous)||previous===extra.synopsis)){
