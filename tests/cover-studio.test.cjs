@@ -68,3 +68,16 @@ test('AI composites only red pixels and preserves alpha at all four edges',()=>{
   assert.equal(pixels.filter(v=>v!==97).length,12);
  }
 });
+test('Poster suggestions adapt to title width and do not mask a lower illustration',()=>{
+ const js=fs.readFileSync('cover-studio.js','utf8');
+ const bands=vm.runInNewContext('('+js.slice(js.indexOf('function titleBands('),js.indexOf('function suggest()'))+')');
+ const width=320,height=490,data=new Uint8ClampedArray(width*height*4);
+ assert.equal(bands({width,height,data}).length,0);
+ for(let y=30;y<400;y++)for(let x=45;x<275;x++){
+  if(y<90||(y>119&&y<142&&x>116&&x<202)||y>300)data.set([244,161,45,255],4*(y*width+x));
+ }
+ const result=bands({width,height,data});
+ const marked=(x,y)=>result.some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
+ assert.ok(marked(52,70)&&marked(160,134));
+ assert.ok(!marked(30,134)&&!marked(140,310)&&!marked(290,35));
+});

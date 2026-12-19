@@ -113,19 +113,20 @@
    <button data-act="close" aria-label="Cerrar visor" autofocus>×</button></header>
    <div class="tools" hidden><button data-act="paint">Marcar</button><button data-act="source">Fondo de muestra</button><button data-act="erase">Restar</button><button data-act="pan">Mover</button>
     <label class="size">Pincel <input aria-label="Tamaño del pincel" type="range" min="1" max="24" value="7"></label>
-    <button data-act="suggest">Zonas típicas</button><button data-act="undo">Deshacer</button><button data-act="clear">Limpiar</button></div>
+    <button data-act="suggest">Detectar título</button><button data-act="undo">Deshacer</button><button data-act="clear">Limpiar</button></div>
    <div class="viewport"><div class="surface"><img referrerpolicy="no-referrer" alt="Portada ampliada"><canvas hidden class="art"></canvas><canvas hidden class="mask"></canvas></div></div>
    <p role="status" class="hint">Cargando portada…</p>
    <footer><button data-act="issue" hidden>Abrir ficha</button><button data-act="wall" hidden>Fondo de pantalla</button><button data-act="original">Ver original</button><button data-act="save">Descargar portada</button>
     <a hidden target="_blank" rel="noopener noreferrer">Abrir original ↗</a><button data-act="local" hidden>Usar archivo</button><input type="file" accept="image/png,image/webp,image/jpeg" hidden>
     <button data-act="edit" class="primary">Crear póster</button>
-    <button data-act="apply">Retoque rápido</button><button data-act="ai" class="primary">Reconstruir con IA</button><button data-act="cancelAI" hidden>Cancelar</button><button data-act="back">Ajustar zonas</button>
+    <button data-act="apply">Retoque rápido</button><button data-act="ai" class="primary">Reconstruir con IA</button><button data-act="cancelAI" hidden>Cancelar</button><button data-act="back">Ajustar zonas</button><button data-act="refine">Corregir restos</button><button data-act="restart">Reiniciar</button>
     <button data-act="compare" hidden>Ver póster</button><button data-act="account" class="primary" hidden>Entrar o crear cuenta</button>
     <button data-act="jpg" class="primary">Póster JPG</button><button data-act="pdf">PDF A4</button></footer>`;
   const el=s=>dlg.querySelector(s),btn=a=>el('[data-act="'+a+'"]');
   const pic=el('img'),art=el('.art'),mask=el('.mask'),view=el('.viewport'),surface=el('.surface'),hint=el('.hint');
   const ctx=art.getContext('2d',{willReadFrequently:true}),brush=mask.getContext('2d',{willReadFrequently:true});
   const abort=new AbortController(),urls=[];
+  let refined=false;
   let zoom=1,blob,mode='view',worker,strokes=[],tool='paint',current=null,base,ready=false;
   el('.caption').textContent=sample?'Póster · Demo':name;
   function fit(){
@@ -136,8 +137,8 @@
   function show(next,message){
    mode=next;
    el('.tools').hidden=mask.hidden=next!=='mask';
-   art.hidden=next!=='preview';pic.hidden=!art.hidden;
-   for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],ai:['mask'],back:['preview'],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
+   art.hidden=next!=='preview'&&!(refined&&next==='mask');pic.hidden=!art.hidden;
+   for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],ai:['mask'],back:['preview'],refine:sample?[]:['preview'],restart:refined?['mask','preview']:[],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
     btn(a).hidden=!states.includes(next);
    }
    btn('wall').hidden=sample||!ready||window.MCEditions?.phase!==3||!['view','preview'].includes(next);
@@ -153,7 +154,7 @@
    for(const s of strokes){
     brush.strokeStyle=brush.fillStyle=s.source?'#00ff84':'#ff594e';
     brush.globalCompositeOperation=s.erase?'destination-out':'source-over';
-    if(s.rect){brush.fillRect(...s.rect);continue}
+    if(s.bands){for(const r of s.bands)brush.fillRect(...r);continue}
     brush.lineWidth=s.width;brush.beginPath();brush.moveTo(...s.points[0]);
     for(const point of s.points)brush.lineTo(...point);
     brush.stroke();
@@ -164,10 +165,48 @@
   function selectTool(t){
    tool=t;mask.style.pointerEvents=t==='pan'?'none':'auto';for(const a of ['paint','source','erase','pan'])btn(a).setAttribute('aria-pressed',String(t===a));
   }
+  // Find dense lines of warm display lettering and nearby light bylines.
+  // Show editable bands before either worker is allowed to change pixels.
+  function titleBands({width:w,height:h,data}){
+   const bands=[],step=Math.max(2,Math.round(w*.01)),pad=Math.ceil(w*.021);
+   function scan(y0,y1,light){
+    const found=[];
+    for(let y=y0;y<y1;y+=step){
+     const hits=[];
+     for(let x=Math.floor(w*.05);x<w*.95;x++){
+      let n=0;
+      for(let j=y;j<Math.min(y1,y+step);j++){
+       const i=(j*w+x)*4,r=data[i],g=data[i+1],b=data[i+2];
+       if(light?Math.min(r,g,b)>166&&Math.max(r,g,b)-Math.min(r,g,b)<68:r>146&&r-b>53&&g>b+9&&r>=g-8)n++;
+      }
+      if(n>=(light?1:Math.ceil(step*.45)))hits.push(x);
+     }
+     if(hits.length<w*(light ? .067 : .092))continue;
+     let runs=[],run=[];
+     for(const x of hits){
+      if(run.length&&x-run[run.length-1]>w*.075){runs.push(run);run=[]}
+      run.push(x);
+     }
+     runs.push(run);
+     for(const r of runs){
+      const left=r[0],right=r[r.length-1];
+      if(r.length<w*(light ? .055 : .073)||right-left<w*.09)continue;
+      if(light&&y>h*.8&&(left<w*.25||right>w*.75))continue;
+      found.push([left-pad,y-pad,right-left+2*pad+1,step+2*pad]);
+     }
+    }
+    return found;
+   }
+   const title=scan(0,Math.floor(h*.315),false);
+   if(title.length<3)return [];
+   bands.push(...title,...scan(0,Math.floor(h*.065),true),...scan(Math.floor(h*.94),h,true));
+   return bands;
+  }
   function suggest(){
-   const w=mask.width,h=mask.height;
-   strokes=[{rect:[0,0,w,h*.24]},{rect:[0,0,w*.19,h*.35]},{rect:[0,h*.795,w*.35,h*.21]},{rect:[w*.69,h*.91,w*.31,h*.09]}];
-   selectTool('paint');draw();hint.textContent='Estas franjas son aproximadas. Usa «Restar» donde cubran el dibujo.';
+   const bands=titleBands(base);
+   if(!bands.length){hint.textContent='No se distingue un título cálido. Marca las letras con el pincel.';return}
+   strokes.push({bands});selectTool('paint');draw();
+   hint.textContent='Selección aproximada para títulos amarillos o naranjas. Revisa los bordes y protege el dibujo con «Restar».';
   }
   function editor(){
    if(!base){
@@ -176,6 +215,7 @@
     ctx.drawImage(pic,0,0,art.width,art.height);base=ctx.getImageData(0,0,art.width,art.height);
     selectTool('paint');draw();
    }
+   if(refined)ctx.putImageData(base,0,0);
    show('mask','Marca solo el texto en rojo. Con «Fondo de muestra» pinta en verde el fondo que quieres copiar cerca de cada rótulo.');
   }
   function point(e){
@@ -254,6 +294,13 @@
     if(action==='save'&&blob){
      const ext={'image/jpeg':'jpg','image/webp':'webp','image/png':'png','image/gif':'gif','image/avif':'avif'}[blob.type.split(';')[0]]||'img';
      download(blob,file+'.'+ext);
+    }
+    if(action==='refine'&&mode==='preview'&&!sample){
+     base=ctx.getImageData(0,0,art.width,art.height);refined=true;strokes=[];selectTool('paint');draw();editor();
+     hint.textContent='Pinta solo los restos sobre el póster. «Reiniciar» recupera la portada original.';
+    }
+    if(action==='restart'&&refined){
+     base=null;refined=false;strokes=[];editor();
     }
     if(action==='edit'||action==='back')editor();
     if(action==='suggest')suggest();
