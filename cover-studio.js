@@ -111,22 +111,22 @@
   dlg.innerHTML=`<header><strong class="caption"></strong>
    <button data-act="minus" aria-label="Alejar">−</button><button data-act="fit">Ajustar</button><button data-act="plus" aria-label="Acercar">+</button>
    <button data-act="close" aria-label="Cerrar visor" autofocus>×</button></header>
-   <div class="tools" hidden><button data-act="paint">Marcar</button><button data-act="source">Fondo de muestra</button><button data-act="erase">Restar</button><button data-act="pan">Mover</button>
+   <div class="tools" hidden><button data-act="suggest" class="primary">Detectar textos</button><button data-act="emblem" hidden>Incluir emblema</button><button data-act="banner" hidden>Incluir cartela</button><button data-act="box">Rectángulo</button><button data-act="paint">Pincel</button><button data-act="source">Fondo de muestra</button><button data-act="erase">Restar</button><button data-act="pan">Mover</button>
     <label class="size">Pincel <input aria-label="Tamaño del pincel" type="range" min="1" max="24" value="7"></label>
-    <button data-act="suggest">Detectar título</button><button data-act="undo">Deshacer</button><button data-act="clear">Limpiar</button></div>
+    <button data-act="undo">Deshacer</button><button data-act="redo">Rehacer</button><button data-act="clear">Limpiar</button></div>
    <div class="viewport"><div class="surface"><img referrerpolicy="no-referrer" alt="Portada ampliada"><canvas hidden class="art"></canvas><canvas hidden class="mask"></canvas></div></div>
    <p role="status" class="hint">Cargando portada…</p>
    <footer><button data-act="issue" hidden>Abrir ficha</button><button data-act="wall" hidden>Fondo de pantalla</button><button data-act="original">Ver original</button><button data-act="save">Descargar portada</button>
     <a hidden target="_blank" rel="noopener noreferrer">Abrir original ↗</a><button data-act="local" hidden>Usar archivo</button><input type="file" accept="image/png,image/webp,image/jpeg" hidden>
     <button data-act="edit" class="primary">Crear póster</button>
-    <button data-act="apply">Retoque rápido</button><button data-act="ai" class="primary">Reconstruir con IA</button><button data-act="cancelAI" hidden>Cancelar</button><button data-act="back">Ajustar zonas</button><button data-act="refine">Corregir restos</button><button data-act="restart">Reiniciar</button>
+    <button data-act="apply">Retoque rápido</button><button data-act="ai" class="primary">Reconstruir con IA</button><button data-act="cancelAI" hidden>Cancelar</button><button data-act="back">Ajustar zonas</button><button data-act="recover">Recuperar dibujo</button><button data-act="accept">Listo</button><button data-act="reject">Descartar</button><button data-act="refine">Corregir restos</button><button data-act="restart">Reiniciar</button>
     <button data-act="compare" hidden>Ver póster</button><button data-act="account" class="primary" hidden>Entrar o crear cuenta</button>
-    <button data-act="jpg" class="primary">Póster JPG</button><button data-act="pdf">PDF A4</button></footer>`;
+    <button data-act="png" class="primary">PNG sin pérdida</button><button data-act="jpg">JPG</button><button data-act="pdf">PDF A4</button></footer>`;
   const el=s=>dlg.querySelector(s),btn=a=>el('[data-act="'+a+'"]');
   const pic=el('img'),art=el('.art'),mask=el('.mask'),view=el('.viewport'),surface=el('.surface'),hint=el('.hint');
   const ctx=art.getContext('2d',{willReadFrequently:true}),brush=mask.getContext('2d',{willReadFrequently:true});
   const abort=new AbortController(),urls=[];
-  let refined=false;
+  let refined=false,redo=[],timer,backup,banner,emblem;
   let zoom=1,blob,mode='view',worker,strokes=[],tool='paint',current=null,base,ready=false;
   el('.caption').textContent=sample?'Póster · Demo':name;
   function fit(){
@@ -136,9 +136,13 @@
   }
   function show(next,message){
    mode=next;
-   el('.tools').hidden=mask.hidden=next!=='mask';
-   art.hidden=next!=='preview'&&!(refined&&next==='mask');pic.hidden=!art.hidden;
-   for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],ai:['mask'],back:['preview'],refine:sample?[]:['preview'],restart:refined?['mask','preview']:[],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
+   el('.tools').hidden=mask.hidden=!['mask','recover'].includes(next);
+   el('.tools').classList.toggle('recover',next==='recover');
+   btn('banner').hidden=!banner;btn('emblem').hidden=!emblem;
+   if(next==='recover')mask.style.pointerEvents='auto';
+   if(next==='mask')selectTool(tool);
+   art.hidden=next!=='recover'&&next!=='preview'&&!(refined&&next==='mask');pic.hidden=!art.hidden;
+   for(const [a,states] of Object.entries({original:['mask','preview'],compare:['before'],account:sample?['preview']:[],save:sample?[]:['view'],edit:['view'],apply:['mask'],ai:['mask'],back:['preview'],recover:sample?[]:['preview'],accept:['recover'],reject:['recover'],refine:sample?[]:['preview'],restart:refined?['mask','preview']:[],png:sample?[]:['preview'],jpg:sample?[]:['preview'],pdf:sample?[]:['preview']})){
     btn(a).hidden=!states.includes(next);
    }
    btn('wall').hidden=sample||!ready||window.MCEditions?.phase!==3||!['view','preview'].includes(next);
@@ -151,19 +155,27 @@
   function draw(){
    brush.clearRect(0,0,mask.width,mask.height);
    brush.lineCap=brush.lineJoin='round';brush.fillStyle=brush.strokeStyle='#ff594e';
-   for(const s of strokes){
+   const active=strokes.slice(strokes.findLastIndex(s=>s.clear)+1);
+   for(const s of active){
+    if(s.box){
+     const [a,b]=s.points[0],[c,d]=s.points.at(-1);
+     brush.globalCompositeOperation='source-over';brush.fillStyle='#ff594e';brush.fillRect(a,b,c-a,d-b);continue;
+    }
     brush.strokeStyle=brush.fillStyle=s.source?'#00ff84':'#ff594e';
     brush.globalCompositeOperation=s.erase?'destination-out':'source-over';
-    if(s.bands){for(const r of s.bands)brush.fillRect(...r);continue}
+    if(s.bands){for(const r of s.bands)brush.fillRect(...r);
+     if(s.cuts){brush.globalCompositeOperation='destination-out';for(const r of s.cuts)brush.fillRect(...r)}
+     continue}
     brush.lineWidth=s.width;brush.beginPath();brush.moveTo(...s.points[0]);
     for(const point of s.points)brush.lineTo(...point);
-    brush.stroke();
+    if(s.points.length===1){brush.beginPath();brush.arc(...s.points[0],s.width/2,0,Math.PI*2);brush.fill()}
+    else brush.stroke();
    }
-   btn('undo').disabled=!strokes.length;
-   btn('ai').disabled=btn('apply').disabled=!strokes.some(s=>!s.source&&!s.erase);
+   btn('undo').disabled=!strokes.length;btn('redo').disabled=!redo.length;
+   btn('ai').disabled=btn('apply').disabled=!active.some(s=>!s.source&&!s.erase);
   }
   function selectTool(t){
-   tool=t;mask.style.pointerEvents=t==='pan'?'none':'auto';for(const a of ['paint','source','erase','pan'])btn(a).setAttribute('aria-pressed',String(t===a));
+   tool=t;mask.style.pointerEvents=t==='pan'?'none':'auto';for(const a of ['paint','box','source','erase','pan'])btn(a).setAttribute('aria-pressed',String(t===a));
   }
   // Find dense lines of warm display lettering and nearby light bylines.
   // Show editable bands before either worker is allowed to change pixels.
@@ -202,50 +214,169 @@
    bands.push(...title,...scan(0,Math.floor(h*.065),true),...scan(Math.floor(h*.94),h,true));
    return bands;
   }
-  function suggest(){
+  function fallback(){
    const bands=titleBands(base);
    if(!bands.length){hint.textContent='No se distingue un título cálido. Marca las letras con el pincel.';return}
-   strokes.push({bands});selectTool('paint');draw();
+   redo=[];strokes.push({bands});selectTool('paint');draw();
    hint.textContent='Selección aproximada para títulos amarillos o naranjas. Revisa los bordes y protege el dibujo con «Restar».';
+  }
+  // A red caption panel often extends well beyond the letters. Offer it separately.
+  function captionBox({width:w,height:h,data},zones){
+   const lines=zones.filter(([x,y,a])=>y>h*.68&&a>w*.22);
+   if(!lines.length)return null;
+   let l=w,r=0,t=h,b=0,rows=0;
+   const start=Math.max(0,Math.floor(Math.min(...lines.map(z=>z[1]))-.03*h));
+   const end=Math.min(h,Math.ceil(Math.max(...lines.map(z=>z[1]+z[3]))+.03*h));
+   for(let y=start;y<end;y++){
+    let first=w,last=0,count=0;
+    for(let x=0;x<w;x++){
+     const i=(y*w+x)*4;
+     if(data[i]>110&&data[i]>data[i+1]*1.8&&data[i]>data[i+2]*1.6){
+      first=Math.min(first,x);last=x;count++;
+     }
+    }
+    if(count<w*.24||last-first<w*.35||last-first>w*.92)continue;
+    rows++;l=Math.min(l,first);r=Math.max(r,last);t=Math.min(t,y);b=Math.max(b,y);
+   }
+   if(rows<h*.026||rows<(b-t)*.55||b-t>h*.23||r-l>w*.92)return null;
+   const pad=Math.ceil(w*.017);
+   return [l-pad,t-pad,r-l+pad*2,b-t+pad*2];
+  }
+  // Extend a dark masthead only when its two sides share a light, flat background.
+  function emblemBands({width:w,height:h,data},zones){
+   const zone=zones.find(([x,y,a,b])=>y<h*.16&&a>w*.47&&a<w*.79&&b>h*.1&&x>w*.12&&x+a<w*.9);
+   if(!zone)return null;
+   const [x,y,a,b]=zone,mid=y+Math.floor(b/2),step=Math.ceil(w*.04);
+   const left=4*(w*mid+x-step),right=4*(w*mid+x+a+step);
+   if([0,1,2].some(c=>data[left+c]<80||Math.abs(data[left+c]-data[right+c])>45))return null;
+   const bottom=Math.min(h,y+b+Math.ceil(h*.065)),bands=[];
+   const pad=Math.ceil(w*.013),threshold=(data[left]+data[left+1]+data[left+2])*.83;
+   for(let u=x-step;u<=x+a+step;u++){
+    let first=bottom,last=0;
+    for(let v=Math.floor(h*.025);v<bottom;v++){
+     const i=(v*w+u)*4,r=data[i],g=data[i+1],blue=data[i+2];
+     if(v>y+b&&last>mid&&v-last>pad)break;
+     if(v>mid&&g-r>43&&blue-r>45){last=Math.min(last,v-pad-2);break}
+     if(r+g+blue<threshold&&(blue+22>=g||g<55)){first=Math.min(first,v);last=v}
+    }
+    if(last-first>b*.08&&u>=x-pad&&u<=x+a+pad){
+     const start=Math.max(0,first-2*pad);
+     const edge=(u<x+pad||u>x+a-pad)?pad:1;
+     bands.push([u-edge,start,2*edge+1,last-start+pad]);
+     if(first<mid)bands.push([u-pad,start,2*pad,mid-start]);
+    }
+   }
+   return bands.length>a*.48?bands:null;
+  }
+  function suggest(){
+   if(mode!=='mask')return;
+   const w=base.width,h=base.height;
+   show('busy','Buscando textos en este dispositivo…');
+   btn('cancelAI').hidden=false;
+   let task;
+   const finish=boxes=>{
+    if(task!==worker)return;
+    clearTimeout(timer);task?.terminate();worker=null;btn('cancelAI').hidden=true;
+    show('mask','');
+    if(!boxes?.length){fallback();return}
+    // Small type needs an extra outline. Keep the centre of the artwork untouched.
+    const extra=Math.max(1,Math.round(w*.007));
+    const zones=boxes.map(([x,y,a,b])=>{
+     const inset=extra*(a>w*.32&&y<h*.3?2:1);
+     return [x-inset,y-inset,a+2*inset,b+2*inset];
+    });
+    emblem=emblemBands(base,zones);banner=captionBox(base,zones);btn('banner').hidden=!banner;btn('emblem').hidden=!emblem;
+    const warm=titleBands(base);
+    // Keep fine credits and publisher marks missed by the text detector.
+    const top=boxes.filter(([x,y,a])=>y<h*.3&&a>w*.32);
+    if(top.length>=2){
+     const footer=warm.filter(([x,y,a])=>y>h*.92&&a<w*.32);
+     if(footer.length){
+      const f=[Math.min(...footer.map(r=>r[0])),Math.min(...footer.map(r=>r[1])),0,0];zones.push(f);
+      f[2]=Math.max(...footer.map(r=>r[0]+r[2]))-f[0];f[3]=Math.max(...footer.map(r=>r[1]+r[3]))-f[1];
+     }
+    }
+    redo=[];
+    for(const band of zones){
+     const [x,y,a,b]=band;
+     // Keep cool foreground silhouettes protruding into a large warm masthead.
+     const cuts=[];
+     if(y<h*.24&&a>w*.43&&b>h*.12&&warm.length){
+      for(let u=Math.max(0,x);u<Math.min(w,x+a);u++){
+       const end=Math.min(h,y+b);let v=end-1;
+       for(;v>y+b*.60;v--){
+        const i=4*(v*w+u),d=base.data;
+        if(d[i+1]-d[i]<45||d[i+2]-d[i]<48)break;
+       }
+       if(end-v>extra*2)cuts.push([u,v,1,end-v]);
+      }
+     }
+     strokes.push({bands:[band],cuts});
+    }
+    selectTool('paint');draw();
+    hint.textContent=zones.length+' zonas sugeridas. «Restar» protege el dibujo. «Rectángulo» añade rótulos que falten.';
+   };
+   try{
+    worker=null;task=worker=new Worker('poster-ai.js?v=20261219-ocr1');
+    timer=setTimeout(()=>finish(null),65000);
+    task.onerror=()=>finish(null);
+    task.onmessage=({data})=>{if(worker!==task)return;if(data.progress)hint.textContent=data.progress;else finish(data.boxes)};
+    const pixels=base.data.slice();
+    task.postMessage({detect:true,pixels,w,h},[pixels.buffer]);
+   }catch{worker=task;finish(null)}
   }
   function editor(){
    if(!base){
-    const scale=Math.min(1,(sample?540:2048)/Math.max(pic.naturalWidth,pic.naturalHeight));
+    const scale=Math.min(1,(sample?540:3840)/Math.max(pic.naturalWidth,pic.naturalHeight),Math.sqrt(8500000/(pic.naturalWidth*pic.naturalHeight)));
     mask.width=art.width=Math.round(pic.naturalWidth*scale);mask.height=art.height=Math.round(pic.naturalHeight*scale);
     ctx.drawImage(pic,0,0,art.width,art.height);base=ctx.getImageData(0,0,art.width,art.height);
     selectTool('paint');draw();
    }
    if(refined)ctx.putImageData(base,0,0);
-   show('mask','Marca solo el texto en rojo. Con «Fondo de muestra» pinta en verde el fondo que quieres copiar cerca de cada rótulo.');
+   show('mask','Pulsa «Detectar textos» o marca un rótulo con «Rectángulo». Revisa las zonas rojas antes de reconstruir.');
   }
   function point(e){
    const b=mask.getBoundingClientRect();
    return [(e.clientX-b.left)*mask.width/b.width,(e.clientY-b.top)*mask.height/b.height];
   }
+  function recover(pt){
+   const [x,y]=pt,[a,b]=current.prev||pt;
+   const radius=mask.width*Number(el('[type=range]').value)/200;
+   const steps=Math.max(1,Math.ceil(Math.hypot(x-a,y-b)/radius*2));
+   ctx.save();ctx.beginPath();
+   for(let j=1;j<=steps;j++){
+    const u=a+(x-a)*j/steps,v=b+(y-b)*j/steps;
+    ctx.moveTo(u+radius,v);ctx.arc(u,v,radius,0,Math.PI*2);
+   }
+   ctx.clip();ctx.drawImage(pic,0,0,art.width,art.height);ctx.restore();current.prev=pt;
+  }
   mask.onpointerdown=e=>{
    if(current||!e.isPrimary)return;
    mask.setPointerCapture(e.pointerId);
-   current={points:[point(e)],width:mask.width*Number(el('[type=range]').value)/100,source:tool==='source',erase:tool==='erase'};
+   if(mode==='recover'){current={};recover(point(e));return}
+   redo=[];current={box:tool==='box',points:[point(e)],width:mask.width*Number(el('[type=range]').value)/100,source:tool==='source',erase:tool==='erase'};
    strokes.push(current);draw();
   };
-  mask.onpointermove=e=>{if(current&&e.isPrimary){current.points.push(point(e));draw()}};
+  mask.onpointermove=e=>{if(current&&e.isPrimary){if(mode==='recover')return recover(point(e));current.points.push(point(e));draw()}};
   mask.onlostpointercapture=()=>current=null;
   function preview(){
-   show('preview',sample?'Demo · Para descargar en JPG o PDF necesitas una membresía.':'Vista previa · '+art.width+' × '+art.height+' px · Revisa el fondo antes de descargar.');
+   const dpi=Math.round(Math.max(art.width*72/595.28,art.height*72/841.89));
+   show('preview',sample?'Demo · Para descargar en JPG o PDF necesitas una membresía.':'Vista previa · '+art.width+' × '+art.height+' px · A4 a '+dpi+' ppp'+(dpi<150?' · Baja resolución. Para imprimir, usa una portada mayor.':''));
   }
   function cancelAI(){
-   worker?.terminate();worker=null;btn('cancelAI').hidden=true;
-   show('mask','Reconstrucción cancelada. Conservas las marcas.');
+   clearTimeout(timer);worker?.terminate();worker=null;btn('cancelAI').hidden=true;
+   show('mask','Proceso cancelado. Conservas las marcas.');
   }
   function repair(ai=false){
    if(mode!=='mask')return;
+   if(!ai&&art.width*art.height>4500000){hint.textContent='Para esta resolución utiliza «Reconstruir con IA».';return}
    if(ai&&!confirm('LaMa reconstruye solo las zonas rojas. Las muestras verdes se usan únicamente en el retoque rápido. La IA puede inventar detalles. La portada permanece en tu dispositivo. Se descargan hasta 118 MB de Hugging Face y jsDelivr y se guardan en este navegador si hay espacio. ¿Continuar?'))return;
 
    const w=art.width,h=art.height;
    const pixels=base.data.slice(),marks=brush.getImageData(0,0,w,h).data;
    show('busy','Reconstruyendo el fondo en este dispositivo…');
-   const task=worker=new Worker(ai?'poster-ai.js?v=20261218-1':'poster-repair.js?v=20261218-bg1');
-   btn('cancelAI').hidden=!ai;
+   const task=worker=new Worker(ai?'poster-ai.js?v=20261219-ocr1':'poster-repair.js?v=20261218-bg1');
+   btn('cancelAI').hidden=false;
    worker.onerror=()=>{if(task!==worker)return;btn('cancelAI').hidden=true;worker.terminate();show('mask','No se pudo completar el retoque. Vuelve a intentarlo.')};
    worker.onmessage=({data})=>{
     if(task!==worker)return;
@@ -283,7 +414,7 @@
      zoom=action==='fit'?1:Math.max(1,Math.min(5,zoom*(action==='plus'?1.5:1/1.5)));fit();
      view.scrollLeft=x*view.scrollWidth-view.clientWidth/2;view.scrollTop=y*view.scrollHeight-view.clientHeight/2;
     }
-    if(sample&&['save','jpg','pdf'].includes(action))return;
+    if(sample&&['save','png','jpg','pdf'].includes(action))return;
     if(action==='account'&&sample){dlg.close();window.MiComictecaDemo.close();window.CommercialBilling.show();return}
     if(action==='original'){
      if(mode==='preview')show('before','Portada original');
@@ -295,23 +426,43 @@
      const ext={'image/jpeg':'jpg','image/webp':'webp','image/png':'png','image/gif':'gif','image/avif':'avif'}[blob.type.split(';')[0]]||'img';
      download(blob,file+'.'+ext);
     }
+    if(action==='recover'&&mode==='preview'&&!sample){
+     backup=ctx.getImageData(0,0,art.width,art.height);brush.clearRect(0,0,mask.width,mask.height);
+     show('recover','Pasa el pincel para recuperar detalles de la portada original. Evita las letras.');
+    }
+    if(mode==='recover'&&(action==='accept'||action==='reject')){
+     if(action==='reject')ctx.putImageData(backup,0,0);
+     backup=null;current=null;draw();preview();
+    }
+    if(action==='emblem'&&emblem){
+     redo=[];strokes.push({bands:emblem});draw();hint.textContent='Emblema incluido. Usa «Restar» si el rojo toca el dibujo.';
+    }
+    if(action==='banner'&&banner){
+     redo=[];strokes.push({bands:[banner]});draw();hint.textContent='Cartela incluida. Revisa los bordes antes de reconstruir.';
+    }
     if(action==='refine'&&mode==='preview'&&!sample){
-     base=ctx.getImageData(0,0,art.width,art.height);refined=true;strokes=[];selectTool('paint');draw();editor();
+     base=ctx.getImageData(0,0,art.width,art.height);refined=true;banner=null;emblem=null;redo=[];strokes=[];selectTool('paint');draw();editor();
      hint.textContent='Pinta solo los restos sobre el póster. «Reiniciar» recupera la portada original.';
     }
     if(action==='restart'&&refined){
-     base=null;refined=false;strokes=[];editor();
+     base=null;banner=null;refined=false;redo=[];strokes=[];editor();
     }
     if(action==='edit'||action==='back')editor();
     if(action==='suggest')suggest();
-    if(['paint','source','erase','pan'].includes(action)){
+    if(['paint','box','source','erase','pan'].includes(action)){
      selectTool(action);
-     hint.textContent={paint:'Marca en rojo el texto sin tocar el dibujo.',source:'Pinta en verde una zona limpia cerca de cada texto. Por ejemplo, cielo arriba y edificios abajo.',erase:'Retira las marcas rojas o verdes para proteger el dibujo.',pan:'Desplázate por la portada ampliada.'}[action];
+     hint.textContent={box:'Arrastra de una esquina a otra para cubrir un rótulo, precio o código de barras.',paint:'Marca en rojo el texto sin tocar el dibujo.',source:'Pinta en verde una zona limpia cerca de cada texto. Por ejemplo, cielo arriba y edificios abajo.',erase:'Retira las marcas rojas o verdes para proteger el dibujo.',pan:'Desplázate por la portada ampliada.'}[action];
     }
-    if(action==='undo'){strokes.pop();draw()}
-    if(action==='clear'){strokes=[];selectTool('paint');draw()}
+    if(action==='undo'&&strokes.length){redo.push(strokes.pop());draw()}
+    if(action==='redo'&&redo.length){strokes.push(redo.pop());draw()}
+    if(action==='clear'){strokes.push({clear:true});redo=[];selectTool('paint');draw()}
     if(action==='apply'||action==='ai')repair(action==='ai');
     if(action==='cancelAI')cancelAI();
+    if(action==='png'&&mode==='preview'){
+     const png=await new Promise(resolve=>art.toBlob(resolve,'image/png'));
+     if(!png)throw Error();
+     download(png,file+'-poster.png');
+    }
     if(action==='jpg'||action==='pdf'){
      const jpg=await new Promise(resolve=>art.toBlob(resolve,'image/jpeg',.97));
      if(!jpg)throw Error();
@@ -320,7 +471,7 @@
    }catch{show(mode==='busy'?'mask':mode,'No se pudo completar la operación. Vuelve a intentarlo.')}
   };
   const observer=new ResizeObserver(fit);observer.observe(view);
-  dlg.onclose=()=>{worker?.terminate();abort.abort();observer.disconnect();urls.forEach(u=>URL.revokeObjectURL(u));dlg.remove();image.focus({preventScroll:true})};
+  dlg.onclose=()=>{clearTimeout(timer);worker?.terminate();worker=null;abort.abort();observer.disconnect();urls.forEach(u=>URL.revokeObjectURL(u));dlg.remove();image.focus({preventScroll:true})};
   document.body.append(dlg);dlg.showModal();
   pic.onload=fit;show('view','Cargando portada…');
   if(sample){

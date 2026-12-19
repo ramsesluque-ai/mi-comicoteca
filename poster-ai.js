@@ -9,7 +9,7 @@ const files=[
  ['https://huggingface.co/HiggityPiggity/lama-onnx-fp16/resolve/main/lama_fp16w.onnx',106291403,'e631637d760e3fa708c059ebc304c66a4867f00ad0891cf4fc0849966a42ecab']
 ];
 const statusAI=progress=>postMessage({progress});
-let loaded=0,last=-1;
+let loaded=0,last=-1,downloadMB=118;
 async function asset([url,size,hash]){
  const cache=await self.caches?.open('mc-lama-1').catch(()=>null);
  const cached=await cache?.match(url).catch(()=>null);
@@ -21,7 +21,7 @@ async function asset([url,size,hash]){
   const {done,value}=await reader.read();if(done)break;
   buf.set(value,i);i+=value.length;loaded+=value.length;
   const mb=Math.floor(loaded/1000000);
-  if(last!==mb){last=mb;statusAI('Preparando IA local · '+mb+' de 118 MB')}
+  if(last!==mb){last=mb;statusAI('Preparando IA local · '+mb+' de '+downloadMB+' MB')}
  }
  const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',buf)),x=>x.toString(16).padStart(2,'0')).join('');
  if(i!==size||digest!==hash){await cache?.delete(url);throw Error('integrity')}
@@ -62,19 +62,59 @@ function composite(pixels,w,h,{marked,scale,dx,dy},rgb){
   }
  }
 }
-self.onmessage=async({data:{pixels,mask,w,h}})=>{
- let running=false;
+// PP-OCRv3 text detector (PaddleOCR, Apache-2.0), ONNX export by monkt.
+// The network receives only requests for fixed, checksum-verified assets.
+const detector=['https://huggingface.co/monkt/paddleocr-onnx/resolve/main/detection/v3/det.onnx',2429873,'ee40e80071ba3a320d4efda75f3e22047a7d049e9bf7bcaaf9daea23fc21b935'];
+function regions(map,width,height,w,h){
+ const queue=new Int32Array(width*height),seen=new Uint8Array(queue.length),boxes=[];
+ for(let i=0;i<queue.length;i++){
+  if(seen[i]||map[i]<.3)continue;
+  let l=width,r=0,t=height,b=0,sum=0,n=1;
+  queue[0]=i;seen[i]=1;
+  for(let k=0;k<n;k++){
+   const j=queue[k],x=j%width,y=Math.floor(j/width);
+   l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);sum+=map[j];
+   for(let v=Math.max(0,y-1);v<=Math.min(height-1,y+1);v++)
+    for(let u=Math.max(0,x-1);u<=Math.min(width-1,x+1);u++){
+     const a=v*width+u;
+     if(!seen[a]&&map[a]>=.3){seen[a]=1;queue[n++]=a}
+    }
+  }
+  const dx=r-l+1,dy=b-t+1;
+  if(n<14||sum/n<.53||dx<5||dy<3||dx*dy>width*height*.22)continue;
+  const pad=Math.ceil(.85*dx*dy/(dx+dy)+1);
+  const x=Math.max(0,Math.floor((l-pad)*w/width)),y=Math.max(0,Math.floor((t-pad)*h/height));
+  boxes.push([x,y,Math.min(w,Math.ceil((r+1+pad)*w/width))-x,Math.min(h,Math.ceil((b+1+pad)*h/height))-y]);
+ }
+ return boxes;
+}
+async function findText(session,pixels,w,h){
+ const scale=Math.min(2,768/Math.max(w,h));
+ const width=Math.max(32,32*Math.round(w*scale/32)),height=Math.max(32,32*Math.round(h*scale/32));
+ const canvas=new OffscreenCanvas(w,h),small=new OffscreenCanvas(width,height);
+ canvas.getContext('2d').putImageData(new ImageData(pixels,w,h),0,0);
+ const ctx=small.getContext('2d');ctx.drawImage(canvas,0,0,width,height);
+ const data=ctx.getImageData(0,0,width,height).data,n=width*height,tensor=new Float32Array(3*n);
+ const means=[.485,.456,.406],sd=[.229,.224,.225];
+ for(let i=0;i<n;i++)for(let c=0;c<3;c++)tensor[c*n+i]=(data[4*i+2-c]/255-means[c])/sd[c];
+ const output=await session.run({[session.inputNames[0]]:new ort.Tensor('float32',tensor,[1,3,height,width])});
+ const prob=output[session.outputNames[0]];
+ return regions(prob.data,prob.dims.at(-1),prob.dims.at(-2),w,h);
+}
+self.onmessage=async({data:{pixels,mask,w,h,detect=false}})=>{
+ let running=false;downloadMB=detect?14:118;
  try{
-  const args=inputs(pixels,mask,w,h);
+  const args=detect?{}:inputs(pixels,mask,w,h);
   if(args.error)return postMessage({error:args.error});
   statusAI('Preparando IA local…');
   const js=bytes=>URL.createObjectURL(new Blob([bytes],{type:'text/javascript'}));
-  const [runtime,module,wasm,model]=await Promise.all(files.map(asset));
-  running=true;statusAI('Cargando el modelo de reconstrucción…');
+  const [runtime,module,wasm,model]=await Promise.all([...files.slice(0,3),detect?detector:files[3]].map(asset));
+  running=true;statusAI(detect?'Buscando textos en la portada…':'Cargando el modelo de reconstrucción…');
   importScripts(js(runtime));
   ort.env.wasm.numThreads=1;
   ort.env.wasm.wasmPaths={mjs:js(module),wasm:URL.createObjectURL(new Blob([wasm],{type:'application/wasm'}))};
   const session=await ort.InferenceSession.create(model,{executionProviders:['wasm'],graphOptimizationLevel:'all'});
+  if(detect)return postMessage({boxes:await findText(session,pixels,w,h)});
   statusAI('Reconstruyendo las zonas rojas con IA…');
   const result=await session.run({image:new ort.Tensor('float32',args.image,[1,3,512,512]),mask:new ort.Tensor('float32',args.holes,[1,1,512,512])});
   composite(pixels,w,h,args,result[session.outputNames[0]].data);

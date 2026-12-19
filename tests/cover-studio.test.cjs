@@ -70,7 +70,7 @@ test('AI composites only red pixels and preserves alpha at all four edges',()=>{
 });
 test('Poster suggestions adapt to title width and do not mask a lower illustration',()=>{
  const js=fs.readFileSync('cover-studio.js','utf8');
- const bands=vm.runInNewContext('('+js.slice(js.indexOf('function titleBands('),js.indexOf('function suggest()'))+')');
+ const bands=vm.runInNewContext('('+js.slice(js.indexOf('function titleBands('),js.indexOf('function fallback()'))+')');
  const width=320,height=490,data=new Uint8ClampedArray(width*height*4);
  assert.equal(bands({width,height,data}).length,0);
  for(let y=30;y<400;y++)for(let x=45;x<275;x++){
@@ -80,4 +80,25 @@ test('Poster suggestions adapt to title width and do not mask a lower illustrati
  const marked=(x,y)=>result.some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
  assert.ok(marked(52,70)&&marked(160,134));
  assert.ok(!marked(30,134)&&!marked(140,310)&&!marked(290,35));
+});
+test('Text detector maps confident lines to the original, ignoring faint noise',()=>{
+ const {regions}=modelContext(),map=new Float32Array(100*200);
+ for(let y=5;y<15;y++)for(let x=10;x<40;x++){
+  map[y*100+x]=.93;map[(y+60)*100+x]=.4;
+ }
+ map[17000]=.99;
+ const boxes=regions(map,100,200,500,1000);
+ assert.equal(boxes.length,1);
+ const [x,y,w,h]=boxes[0];
+ assert.ok(x>=0&&y>=0&&x<50&&x+w>200&&y+h>75&&y+h<200);
+});
+test('Caption panel proposals require a matching text line and wide red area',()=>{
+ const src=fs.readFileSync('cover-studio.js','utf8');
+ const detect=vm.runInNewContext('('+src.slice(src.indexOf('function captionBox('),src.indexOf('  // Extend a dark'))+')');
+ const image={width:200,height:300,data:new Uint8ClampedArray(200*300*4)};
+ const lines=[[45,250,100,20]];
+ assert.equal(detect(image,lines),null);
+ for(let y=250;y<273;y++)for(let x=30;x<165;x++)image.data[4*(y*200+x)]=192;
+ assert.equal(detect(image,[]),null);
+ assert.ok(detect(image,lines)[2]>=135);
 });

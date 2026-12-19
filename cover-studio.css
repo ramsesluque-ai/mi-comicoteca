@@ -31,3 +31,15 @@ html:has(#mcStudio[open]){overflow:hidden}
  #mcStudio header{padding-bottom:5px;padding-top:max(5px,env(safe-area-inset-top))}
  #mcStudio footer{padding-top:5px}
 }
+#mcStudio .tools button.primary,#mcStudio footer button.primary{background:#2365bf;color:#fff;border-color:#629ce9}
+#mcStudio [data-act=erase][aria-pressed=true]{background:#19765c}
+@media(max-width:680px),(max-height:620px){
+ #mcStudio .tools,#mcStudio footer{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:7px 10px;scroll-padding:10px}
+ #mcStudio .tools>*,#mcStudio footer>*{flex:none;white-space:nowrap}
+ #mcStudio footer .primary:not([data-act=edit]){order:-1}
+}
+#mcStudio .tools.recover button{display:none!important}
+@media(max-width:680px) and (min-height:640px){
+ #mcStudio .tools,#mcStudio footer{flex-wrap:wrap;justify-content:center;max-height:23dvh;overflow-y:auto}
+ #mcStudio .tools button,#mcStudio footer button{font-size:12px;padding:5px 8px;min-height:33px}
+}
