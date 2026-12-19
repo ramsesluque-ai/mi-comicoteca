@@ -24,3 +24,10 @@
 #mcProof p{padding:0 14px}
 #mcWall canvas{max-height:51dvh;max-width:100%;display:block;margin:auto}
 #mcWall .edBody{padding-top:12px}
+
+.nav #mcBookNav{display:flex;align-items:center;gap:10px}
+.nav #mcBookNav svg{flex:none;color:#80cfff}
+#mcEdition [data-intro] label{display:block;margin:6px 0}
+#mcEdition [data-count]{padding:10px;background:#102e48;border-radius:8px;color:#c9e8ff}
+#mcEdition [data-build]:disabled{opacity:.55}
+#mcProof iframe:not([hidden]){display:block}

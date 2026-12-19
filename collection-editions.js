@@ -78,32 +78,36 @@
  }
  async function open(book=false){
   if(document.getElementById('mcEdition'))return;
-  const rows=(await allStore('comics')).filter(x=>x.status==='In Collection');
+  let rows;
+  try{rows=(await allStore('comics')).filter(x=>x.status==='In Collection'&&!x.deleted)}
+  catch{alert('No se pudo leer tu colección. Espera a que termine la sincronización e inténtalo de nuevo.');return}
+  if(document.getElementById('mcEdition'))return;
   const list=group(rows),a=stats(rows),selected=new Set();
   const publishers=new Map();
   list.forEach((g,i)=>{
-   const key=publisherKey(g.publisher);if(!key)return;
-   if(!publishers.has(key))publishers.set(key,{name:key==='forum'?'Fórum / Planeta DeAgostini':g.publisher,ids:[]});
+   const key=g.publisher.toLocaleLowerCase('es');if(!key)return;
+   if(!publishers.has(key))publishers.set(key,{name:g.publisher,ids:[]});
    publishers.get(key).ids.push(i);
   });
   const choices=[...publishers.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));
   let publisher=null;
+  const editorial=()=>book&&q('[data-mode]').value==='publisher';
   const d=document.createElement('dialog');d.id='mcEdition';d.setAttribute('aria-label','Mi colección');
   d.innerHTML=`<header><strong>MI COMICTECA</strong><button class="btn" data-close aria-label="Cerrar">×</button></header>
-   <div class="edBody"><div class="edTabs"><button class="btn" data-val>Valoración</button>${phase>=2?'<button class="btn" data-book>Libro de colección</button>':''}</div>
+   <div class="edBody"><div class="edTabs"><button class="btn" data-val>Valoración</button>${phase>=2?'<button class="btn" data-book>Catálogo PDF</button>':''}</div>
    <section data-intro></section><input type="search" placeholder="Buscar por colección o editorial" aria-label="Buscar por colección o editorial">
    <label data-filter><input type="checkbox"> Solo pendientes de valorar</label><div data-list></div><button class="btn" data-more>Mostrar más</button></div>`;
   const q=s=>d.querySelector(s),box=q('[data-list]'),intro=q('[data-intro]');
   let limit=40,expanded=-1,shown=30;
   function paint(){
    const term=q('[type=search]').value.toLowerCase(),pending=!book&&q('[data-filter] input').checked;
-   const indices=(book&&publisher?publisher.ids:list.map((g,i)=>i)).filter(i=>(!book||!q('[data-missing]').checked||list[i].items.length>list[i].valid.length)&&(!pending||list[i].stats.missing)&&(list[i].name+' '+list[i].meta).toLowerCase().includes(term));
+   const indices=(editorial()?(publisher?.ids||[]):list.map((g,i)=>i)).filter(i=>(!book||!q('[data-missing]').checked||list[i].items.length>list[i].valid.length)&&(!pending||list[i].stats.missing)&&(list[i].name+' '+list[i].meta).toLowerCase().includes(term));
    q('[data-more]').hidden=indices.length<=limit;
    box.innerHTML=indices.slice(0,limit).map(i=>{
     const g=list[i],s=g.stats,missing=g.items.length-g.valid.length;
-    return `<article>${book?'<input type="checkbox" aria-label="Incluir '+esc(g.name)+'" data-pick="'+i+'" '+(selected.has(i)?'checked ':'')+(publisher?'disabled':'')+'>':''}
+    return `<article>${book&&!editorial()?'<input type="checkbox" aria-label="Incluir '+esc(g.name)+'" data-pick="'+i+'" '+(selected.has(i)?'checked ':'')+(publisher?'disabled':'')+'>':''}
      <button class="edRow" data-group="${i}" aria-expanded="${expanded===i}"><span><b>${esc(g.name)}</b><small>${esc(g.meta)}</small></span>
-     <span>${book?g.valid.length+' de '+g.items.length+' aptas':value(s.total)}<small>${book?(missing?missing+' por completar · ':'')+g.art.length+' con portada registrada':s.count+' valoradas · '+s.missing+' pendientes'} ${expanded===i?'▴':'▾'}</small></span></button>
+     <span>${book?g.valid.length+' de '+g.items.length+' completas':value(s.total)}<small>${book?(missing?missing+' por completar · ':'')+g.items.filter(x=>x.coverKey||source(x)).length+' con portada registrada':s.count+' valoradas · '+s.missing+' pendientes'} ${expanded===i?'▴':'▾'}</small></span></button>
      ${expanded===i?detail(g,pending):''}</article>`;
    }).join('')||'<p>No hay ejemplares para esta selección.</p>';
    if(book)update();
@@ -118,20 +122,24 @@
   function update(){
    const picks=[...selected].map(i=>list[i]),n=picks.reduce((t,g)=>t+g.valid.length,0);
    const missing=picks.reduce((t,g)=>t+g.items.length-g.valid.length,0);
-   q('[data-build]').disabled=!n||missing>0;
-   q('[data-count]').textContent=picks.length+' colecciones · '+n+' fichas · '+missing+' pendientes'+(missing?' · Completa las fichas para continuar.':'');
+   const total=n+(q('[data-strict]').checked?0:missing);
+   q('[data-build]').disabled=!total;
+   q('[data-count]').textContent=!rows.length?'Aún no tienes cómics en tu colección.':!picks.length?(editorial()?'Selecciona una editorial.':'Marca una o varias colecciones en la lista inferior.'):picks.length+(picks.length===1?' colección · ':' colecciones · ')+total+(total===1?' ficha para imprimir':' fichas para imprimir')+(missing?' · '+missing+(q('[data-strict]').checked?' excluidas por falta de datos':' con datos pendientes'):'');
   }
   function tab(next){
    publisher=null;selected.clear();q('[type=search]').value='';book=!!next&&phase>=2;expanded=-1;limit=40;
    q('[data-filter]').hidden=book;
    q('[data-val]').classList.toggle('primary',!book);q('[data-book]')?.classList.toggle('primary',book);
-   intro.innerHTML=book?`<h2>Tu biblioteca en un libro</h2>
-    <label>Contenido del libro<select data-publisher><option value="">Elegir colecciones una a una</option>${choices.map((p,i)=>'<option value="'+i+'">Editorial completa · '+esc(p.name)+' ('+p.ids.length+')</option>').join('')}</select></label>
-    <p>Incluye los ejemplares de tu colección. Cada ficha necesita cabecera, editorial, número o título, fecha, guionista, dibujante, colorista (excepto en blanco y negro) y argumento. Pulsa una colección para revisar las fichas.</p>
+   intro.innerHTML=book?`<h2>Mi catálogo PDF</h2>
+    <label>Crear catálogo por<select data-mode><option value="collection">Colección</option><option value="publisher">Editorial completa</option></select></label>
+    <label data-house hidden>Editorial<select data-publisher><option value="">Selecciona una editorial</option>${choices.map((p,i)=>'<option value="'+i+'">'+esc(p.name)+' ('+p.ids.length+(p.ids.length===1?' colección':' colecciones')+')</option>').join('')}</select></label>
+    <p>Incluye solo tus ejemplares. Los datos desconocidos se indican en la vista previa. Pulsa una colección para revisar las fichas.</p>
+    <label><input type="checkbox" data-strict> Incluir solo fichas completas</label>
+    <label><input type="checkbox" data-text> Sin imágenes para una vista previa rápida</label>
     <label><input type="checkbox" data-missing> Ver solo fichas incompletas</label>
-    <label>Título del libro<input data-name maxlength="64" value="Mi biblioteca de cómics"></label>
+    <label>Título del libro<input data-name maxlength="64" placeholder="Automático según tu selección"></label>
     <label>Nombre en cubierta (opcional)<input data-owner maxlength="54" placeholder="Colección de…"></label>
-    <div class="edTabs"><button class="btn primary" data-build>Preparar libro</button><button class="btn" data-clear>Limpiar selección</button></div><small data-count></small>`:
+    <div class="edTabs"><button class="btn primary" data-build>Vista previa del PDF</button><button class="btn" data-clear>Limpiar selección</button></div><small data-count></small>`:
     `<h2>Estimaciones guardadas</h2><h3>${value(a.total)}</h3><p>${a.count} de ${rows.length} ejemplares valorados · ${a.missing} pendientes</p>
     <progress max="${rows.length||1}" value="${a.count}"></progress>
     <p>${a.matched?'En '+a.matched+' ejemplares con ambos importes, pagaste '+euros(a.paid)+' y estimas '+euros(a.paid+a.delta)+'. Diferencia <b>'+euros(a.delta)+'</b>.':'Añade el precio pagado y el valor estimado para compararlos.'}</p>
@@ -147,6 +155,8 @@
    expanded=-1;limit=40;paint();
   }
   d.onchange=e=>{
+   if(e.target.matches('[data-mode]')){q('[data-house]').hidden=!editorial();q('[data-publisher]').value='';choose('')}
+   if(e.target.matches('[data-strict]'))update();
    if(e.target.matches('[data-publisher]'))choose(e.target.value);
    if(e.target.matches('[data-missing]')){limit=40;paint()}
   };
@@ -161,7 +171,12 @@
    if('id'in z){d.close();editComic(z.id)}
    if('pick'in z){if(b.checked)selected.add(+z.pick);else selected.delete(+z.pick);update()}
    if('clear'in z){q('[data-publisher]').value='';choose('')}
-   if('build'in z)MCBook.prepare(list.filter((_,i)=>selected.has(i)),q('[data-name]').value.trim()||'Mi biblioteca de cómics',q('[data-owner]').value.trim());
+   if('build'in z){
+    const groups=list.filter((_,i)=>selected.has(i)).map(g=>({...g,valid:q('[data-strict]').checked?g.valid:g.items})).filter(g=>g.valid.length);
+    const name=q('[data-name]').value.trim();
+    const fallback=publisher?.name||(groups.length===1?groups[0].name:'Mi biblioteca de cómics');
+    MCBook.prepare(groups,name||fallback,q('[data-owner]').value.trim(),q('[data-text]').checked);
+   }
   };
   document.body.append(d);tab(book);d.showModal();
  }
@@ -169,10 +184,10 @@
   const collections=document.querySelector('.nav button[data-v="series"]');
   if(!collections||document.getElementById('mcBookNav'))return;
   const link=document.createElement('button');
-  link.id='mcBookNav';link.type='button';link.textContent='Mi catálogo PDF';
+  link.id='mcBookNav';link.type='button';link.innerHTML='<svg aria-hidden="true" width="20" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 2h10l5 5v15H5zM14 2v6h6"/><path d="M8 12h9M8 16h7"/></svg>Mi catálogo PDF';
   link.setAttribute('aria-haspopup','dialog');
-  link.onclick=()=>open(true);
-  collections.after(link);
+  link.addEventListener('click',e=>{e.stopImmediatePropagation();open(true)},true);
+  collections.parentElement.append(link);
  }
  window.MCEditions={phase,open,summary,stats,group,gaps,publisherKey,number,source,bibliography};
  if(typeof document==='undefined')return;

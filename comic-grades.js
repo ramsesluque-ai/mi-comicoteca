@@ -46,6 +46,18 @@ window.MCGrades=(()=>{
   return m;
  }
  const today=()=>new Date().toISOString().slice(0,10);
+ function saleFile(text){
+  const rows=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(v=>v.trim());
+  const header=rows.shift()?.trim().toLowerCase();
+  if(!['fecha;precio_eur;referencia','fecha\tprecio_eur\treferencia'].includes(header)||!rows.length)throw Error('Usa las tres columnas de la plantilla y al menos una venta.');
+  const sep=header.includes(';')?';':'\t';
+  return rows.map((row,i)=>{
+   const cells=row.split(sep).map(v=>v.trim().replace(/^"([^"]*)"$/,'$1'));
+   if(cells.length!==3||cells.some(v=>!v||/[;\t"]/.test(v)))throw Error('Revisa las columnas de la fila '+(i+2)+'.');
+   const [day,amount,id]=cells;
+   return [day.replace(/^(\d\d)\/(\d\d)\/(\d{4})$/,'$3-$2-$1'),amount.replace(/\s*€$/,''),id].join(';');
+  }).join('\n');
+ }
  function analyze(x,asOf=today()){
   const m=missing(x),entry=x.marketSales||{},same=entry.key===fingerprint(x),seen=new Set(),sales=[],warnings=[];
   const raw=String(entry.raw||'').trim();
@@ -110,7 +122,10 @@ window.MCGrades=(()=>{
   <label for="mcSaleKey">Hito o rareza documentada (opcional)</label>
   <input id="mcSaleKey" maxlength="160" placeholder="Primera aparición, tirada limitada, variante…">
   <p>Compara ventas individuales en euros de los últimos 365 días. Comprueba país, año, tirada, personaje y variante. Excluye envíos, lotes y anuncios sin vender. El año y los hitos ayudan a identificar el ejemplar y no añaden una prima fija.</p>
-  <a id="mcSaleSearch" target="_blank" rel="noopener noreferrer">Buscar vendidos en eBay España ↗</a>
+  <a id="mcSaleSearch" target="_blank" rel="noopener noreferrer">Vendidos en eBay España ↗</a> · <a href="https://www.todocoleccion.net/orientaprecios" target="_blank" rel="noopener noreferrer">Orientaprecios de todocoleccion ↗</a>
+  <div style="margin-top:12px"><label for="mcSaleFile">Importar ventas de este número en euros (CSV o TSV)</label>
+  <a download="ventas.csv" href="data:text/csv;charset=utf-8,fecha%3Bprecio_eur%3Breferencia%0D%0A">Descargar plantilla</a>
+  <input id="mcSaleFile" type="file" accept=".csv,.tsv"><small id="mcSaleInfo" role="status">Usa DD/MM/AAAA y una referencia distinta por venta. Revisa las ventas antes de confirmar.</small></div>
   <label for="mcSalePrices" style="display:block;margin-top:12px">Una venta por línea · fecha, precio y referencia única, separados por punto y coma o tabulador</label>
   <textarea id="mcSalePrices" rows="4" maxlength="8000" placeholder="AAAA-MM-DD; 12,50; tienda y nº de venta"></textarea>
   <label style="display:flex;gap:8px;align-items:center"><input id="mcSaleConfirm" style="width:auto" type="checkbox">He comprobado que son ventas cerradas de la misma edición, variante y conservación.</label>
@@ -161,6 +176,23 @@ window.MCGrades=(()=>{
    out.textContent=[r?'Mediana '+money(r.median/100)+' · '+r.n+' ventas de '+money(r.min/100)+' a '+money(r.max/100)+'.':a.messages.join(' '),...a.warnings].join(' ');
    return r;
   }
+  const file=el('mcSaleFile'),info=el('mcSaleInfo');
+  if(file)file.onchange=async()=>{
+   const f=file.files[0];if(!f)return;
+   const before=fingerprint(read());
+   try{
+    if(f.size>64000)throw Error('El archivo supera 64 KB.');
+    const lines=saleFile(await f.text());
+    if(!input.isConnected||before!==fingerprint(read()))throw Error('El ejemplar ha cambiado. Vuelve a importar las ventas.');
+    const raw=[input.value.trim(),lines].filter(Boolean).join('\n');
+    if(raw.length>input.maxLength)throw Error('El archivo contiene demasiadas ventas para una ficha.');
+    const check=analyze({...read(),marketSales:{raw,key:before,confirmed:false}});
+    if(check.warnings.length)throw Error(check.warnings.join(' ')+' No se ha añadido ninguna fila. Revisa las referencias y fechas.');
+    input.value=raw;input.dispatchEvent(new Event('input',{bubbles:true}));
+    info.textContent=lines.split('\n').length+' filas añadidas. Verifica edición y estado, confirma las ventas y guarda la ficha.';
+   }catch(e){info.textContent=e.message}
+   finally{file.value=''}
+  };
   partial.oninput=refresh;
   input.oninput=()=>{confirmSales.checked=false;key=fingerprint(read());refresh()};
   confirmSales.onchange=()=>{if(confirmSales.checked)key=fingerprint(read());refresh()};
@@ -173,5 +205,5 @@ window.MCGrades=(()=>{
   };
   refresh();
  }
- return {evidence,field,bulk,estimate,panel,bind,changes,analyze,missing,overview,report,fingerprint};
+ return {saleFile,evidence,field,bulk,estimate,panel,bind,changes,analyze,missing,overview,report,fingerprint};
 })();

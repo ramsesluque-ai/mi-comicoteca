@@ -53,16 +53,16 @@
     const byline=stories.map((t,k)=>{
      const r=t===stories[0]&&!x.bookStories?.length?info:MCEditions.bibliography(t);
      const roles=[['Guion',r.writer],['Dibujo',r.artist],['Tinta',r.inker],['Colorista',info.mono?'Blanco y negro':r.colorist]];
-     return '<div class="team"><small>'+pad(k+1)+' &nbsp; '+esc(t.source||'Equipo creativo')+'</small><h3>'+esc(t.title||title)+'</h3><dl>'+roles.filter(([,v])=>v).map(([role,person])=>'<dt>'+role+'</dt><dd>'+esc(person)+'</dd>').join('')+'</dl></div>';
+     return '<div class="team"><small>'+pad(k+1)+' &nbsp; '+esc(t.source||'Equipo creativo')+'</small><h3>'+esc(t.title||title)+'</h3><dl>'+roles.filter(([k,v])=>v||k!=='Tinta').map(([role,person])=>'<dt>'+role+'</dt><dd>'+esc(person||'Pendiente')+'</dd>').join('')+'</dl></div>';
     }).join('');
     const plot=stories.map((t,k)=>{
      const description=String(t.plot||t.synopsis||'').trim();
      const limit=stories.length===1?850:375;
      const extract=description.length>limit?description.slice(0,limit-3).replace(/\s+\S*$/,'')+'…':description;
-     return '<p>'+(stories.length>1?'<b>'+pad(k+1)+' &nbsp; '+esc(t.title)+'</b>':'')+esc(extract)+'</p>';
+     return '<p>'+(stories.length>1?'<b>'+pad(k+1)+' &nbsp; '+esc(t.title)+'</b>':'')+esc(extract||'Argumento pendiente de documentar.')+'</p>';
     }).join('');
     const technical=join([x.edition,x.title&&x.subtitle,x.arc,x.format,x.pages&&x.pages+' págs.',x.color,x.isbn&&'ISBN '+x.isbn,x.legalDeposit&&'D. L. '+x.legalDeposit]);
-    return '<article><div><div class="data"><aside>'+image(x)+'</aside><div>'+byline+'</div></div><div class="facts"><strong>Publicación &nbsp; '+esc(info.published)+'</strong> &nbsp; '+esc(technical)+'<div>'+esc(credits(x))+'</div></div><div class="plot"><small>ARGUMENTO</small>'+plot+'</div></div></article>';
+    return '<article><div><div class="data"><aside>'+image(x)+'</aside><div>'+byline+'</div></div><div class="facts"><strong>Publicación &nbsp; '+esc(info.published||'Fecha pendiente')+'</strong> &nbsp; '+esc(technical)+'<div>'+esc(credits(x))+'</div></div><div class="plot"><small>ARGUMENTO</small>'+plot+'</div></div></article>';
    }).join(''));
   });
   return '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+esc(title)+'</title><style>'+style+'</style><body>'+pages.join('')+'</body></html>';
@@ -108,11 +108,11 @@
  .plot b{font: bold 11pt/1.3 Georgia;display:block;margin-bottom:1mm}
  @media print{body{background:white}section{margin:0;zoom:1!important}}
  `;
- async function prepare(groups,title,owner){
-  if(!groups.length||groups.some(g=>!g.valid.length||g.items.length!==g.valid.length))return;
+ async function prepare(groups,title,owner,textOnly=false){
+  if(!groups.length||document.getElementById('mcProof'))return;
   const dlg=document.createElement('dialog'),controller=new AbortController();
-  dlg.id='mcProof';dlg.setAttribute('aria-label','Prueba de imprenta');
-  dlg.innerHTML='<header><b>Prueba de imprenta</b><button class="btn primary" disabled>Imprimir / Guardar PDF</button><button class="btn">Volver</button></header><p role="status"></p><iframe hidden title="Libro" sandbox="allow-same-origin allow-modals"></iframe>';
+  dlg.id='mcProof';dlg.setAttribute('aria-label','Vista previa del PDF');
+  dlg.innerHTML='<header><b>Vista previa del PDF</b><button class="btn primary" disabled>Imprimir / Guardar PDF</button><button class="btn">Editar selección</button></header><p role="status"></p><iframe hidden title="Libro" sandbox="allow-same-origin allow-modals"></iframe>';
   const [print,close]=dlg.querySelectorAll('button'),frame=dlg.querySelector('iframe'),status=dlg.querySelector('p');
   const fit=()=>frame.contentDocument?.querySelectorAll('section').forEach(el=>el.style.zoom=Math.min(1,frame.clientWidth/810));
   close.onclick=()=>dlg.close();dlg.onclose=()=>{controller.abort();window.removeEventListener('resize',fit);dlg.remove()};
@@ -127,15 +127,21 @@
    }
   }
   try{
-   await Promise.all(Array.from({length:5},load));
+   if(!textOnly)await Promise.all(Array.from({length:6},load));
    if(controller.signal.aborted)return;
    frame.onload=()=>{
-    if(!dlg.open)return;
+    if(!dlg.open||!frame.contentDocument?.querySelector('section'))return;
     frame.hidden=false;fit();window.addEventListener('resize',fit);
     const doc=frame.contentDocument;
+    for(const el of doc.querySelectorAll('article>div,h2,.meta')){
+     if(el.scrollHeight>el.clientHeight+1){
+      const scale=(el.clientHeight-2)/el.scrollHeight;
+      if(scale>=.65){el.style.zoom=scale;el.style.maxHeight='none';el.style.overflow='visible'}
+     }
+    }
     const clipped=[...doc.querySelectorAll('article>div,h2,.meta')].filter(el=>el.scrollHeight>el.clientHeight+1).length;
     status.textContent=doc.querySelectorAll('section').length+' páginas · '+images.size+' portadas de '+items.length+'. '+(clipped?clipped+' bloques de texto recortados. Acorta los textos antes de imprimir. ':'')+'Elige «Guardar como PDF» en A4, sin márgenes ni encabezados, con gráficos de fondo.';
-    print.disabled=!!clipped;print.onclick=()=>frame.contentWindow.print();
+    print.disabled=!!clipped;print.onclick=()=>{frame.contentWindow.focus();frame.contentWindow.print()};
    };
    frame.srcdoc=build(groups,title,owner,images);
   }catch{status.textContent='No se pudo preparar el libro. Prueba con una selección más pequeña.'}

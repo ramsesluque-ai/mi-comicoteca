@@ -99,3 +99,22 @@ test('Only sum qualified owned items and label partial totals',()=>{
  const o=g.overview([x,{...x,marketSales:null,estimated:50},{...x,status:'On Wish List'}]);
  assert.match(o,/1 de 2/);assert.match(o,/Subtotal parcial 15/);assert.match(o,/ventas insuficientes \(1\)/);
 });
+test('Incomplete books flag missing fields, leave private notes out and exclude wishlist',()=>{
+ const {MCEditions:m,MCBook:b}=load();
+ const row={issueNr:'42',publisher:'Fórum',catalogHeader:'El Castigador',status:'In Collection',notes:'private note'};
+ const [g]=m.group([row,{...row,issueNr:'43',status:'On Wish List'}]);
+ assert.equal(g.valid.length,0);
+ const html=b.build([{...g,valid:g.items}],'Libro','',new Map());
+ assert.match(html,/Argumento pendiente de documentar/);
+ assert.match(html,/Fecha pendiente/);
+ assert.doesNotMatch(html,/private note|N.º 43/);
+});
+test('Import euro sales from semicolon or TSV files, reject bad columns',()=>{
+ const {g}=pricing();
+ for(const sep of [';','\t']){
+  const file='fecha;precio_eur;referencia\r\n18/12/2026;14,50 €;sale-10'.replaceAll(';',sep);
+  assert.equal(g.saleFile(file),'2026-12-18;14,50;sale-10');
+  assert.throws(()=>g.saleFile(file+'\n19/12/2026'));
+  assert.throws(()=>g.saleFile(file.replace('eur','usd')));
+ }
+});
