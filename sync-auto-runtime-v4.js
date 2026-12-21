@@ -15,7 +15,7 @@
  const PILOT_UID='f7847aa2-1243-4d04-87a8-18b41e2a1aa6';
  // Each account can be considered for staged rollout; server-owned app_metadata remains authoritative.
  function candidate(){return RELEASE_APPROVED||(typeof MC_ACCOUNT_ID==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(MC_ACCOUNT_ID)&&!(typeof MC_IMPORT_TEST==='boolean'&&MC_IMPORT_TEST));}
- async function authorize(options){
+ async function authorize(options,probe=false){
   options.enableTombstones=false;
   options.tombstoneNotBefore=null;
   if(RELEASE_APPROVED)return true;
@@ -59,6 +59,7 @@
   const cutoff=claims.mc_sync_v4_tombstones_since??(enrolled?MEMBER_ENROLLMENT_SINCE:null);
   options.enableTombstones=claims.mc_sync_v4_tombstone_pilot_v2!==false&&(claims.mc_sync_v4_tombstone_pilot_v2===true||enrolled)&&typeof cutoff==='string'&&Number.isFinite(Date.parse(cutoff));
   options.tombstoneNotBefore=options.enableTombstones?cutoff:null;
+  if(probe)options.stamp=await cloudStamp(options,session.access_token);
   return true;
  }
  const STATE={enabled:RELEASE_APPROVED,running:false,scheduled:false,lastError:null,lastSuccessful:null,
@@ -153,7 +154,19 @@
    root.dispatchEvent(new CustomEvent('mc-catalog-cloud-merged',{detail:{added:STATE.lastDownloads}}));
   }
  }
- async function work(mode){
+ // Read the watermark *before* a background reconciliation so racing writes
+ // cannot be hidden behind a post-scan timestamp. Store no tokens or records.
+ let previous=null;
+ async function cloudStamp({uid,cfg,enableTombstones,tombstoneNotBefore},token){
+  const url=new URL('/rest/v1/user_comics',cfg.url);
+  url.search=new URLSearchParams({select:'updated_at',user_id:'eq.'+uid,order:'updated_at.desc.nullslast',limit:'1'});
+  const response=await fetch(url.href,{headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token,Prefer:'count=exact'},cache:'no-store'});
+  if(!response.ok)throw Error('Control de cambios HTTP '+response.status);
+  const rows=await response.json(),count=response.headers.get('content-range')?.split('/')[1];
+  if(!/^\d+$/.test(count)||!Array.isArray(rows)||rows.length!==1||!Number.isFinite(Date.parse(rows[0]?.updated_at)))return null;
+  return JSON.stringify([url.origin,uid,count,rows[0].updated_at,enableTombstones,tombstoneNotBefore]);
+ }
+ async function work(mode,background=false){
   if(root.MC_CATALOG_PROTECTION_PENDING)return {paused:true,reason:'Respaldo local pendiente'};
   if(!candidate())return {paused:true,reason:'Pendiente validación E2E y despliegue en micomicteca.es'};
   if(job){
@@ -171,7 +184,7 @@
    try{
     const options=context();
     activeIdentity={uid:options.uid,dbName:options.dbName,database:options.database};
-    const authorized=await authorize(options);
+    const authorized=await authorize(options,background);
     // Authorization is asynchronous: do not start a transport or publish
     // status if the account changed during the authorization request.
     if(MC_ACCOUNT_ID!==options.uid||DBN!==options.dbName||db!==options.database)
@@ -180,6 +193,16 @@
     emit();
     if(!STATE.enabled)return {paused:true,reason:'Sincronización aún no habilitada para esta cuenta'};
     const engine=root.MCAutoSyncV4;
+    if(background&&options.stamp&&previous?.database===options.database&&previous.stamp===options.stamp&&
+       Date.now()>=previous.at&&Date.now()-previous.at<3600000&&!STATE.lastError&&!STATE.lastConflicts&&!STATE.pending){
+     const queued=await engine.txRows(options.database,'sync_outbox');
+     if(!sameTimerAccount(activeIdentity))throw Error('Cambio de cuenta durante sincronización');
+     if(!queued.length){
+      STATE.lastSuccessful=new Date().toISOString();
+      return {unchanged:true};
+     }
+    }
+    if(mode!=='push')previous=null;
     const result=mode==='push'?{sent:await engine.uploadQueued(options)}:
       mode==='pull'?{received:await engine.pull(options)}:await engine.syncNow(options);
     // Auth may change while an awaited REST request is in flight. Never
@@ -187,6 +210,8 @@
     if(MC_ACCOUNT_ID!==options.uid||DBN!==options.dbName||db!==options.database)
      throw Error('Cambio de cuenta durante sincronización; resultado descartado');
     update(result,mode);
+    if(background&&options.stamp&&result?.received&&!result.received.retryablePending&&!STATE.pending&&!STATE.lastConflicts)
+     previous={database:options.database,stamp:options.stamp,at:Date.now()};
     return result;
    }catch(e){
     // A stale request must not publish errors or schedule retries under a new UID.
@@ -240,7 +265,7 @@
  function onReturn(){
   if(!candidate()||root.document?.hidden||Date.now()-lastOnReturn<5000)return;
   lastOnReturn=Date.now();
-  work('both').catch(e=>console.warn('MI COMICTECA recuperación pendiente',e));
+  work('both',true).catch(e=>console.warn('MI COMICTECA recuperación pendiente',e));
  }
  // Read only the active account's cache. An old version can also be a deliberate
  // replacement or removal, so never reattach a file based on its name alone.
@@ -444,7 +469,7 @@
   const kick=()=>{
    if(typeof db==='undefined'||!db||root.MC_CATALOG_BOOT_PENDING||root.MC_CATALOG_PROTECTION_PENDING){setTimeout(kick,250);return}
    if(!candidate())return;
-   work('both').catch(e=>console.warn('MI COMICTECA arranque cloud pendiente',e));
+   work('both',true).catch(e=>console.warn('MI COMICTECA arranque cloud pendiente',e));
   };
   setTimeout(kick,100);
   // Keep the staged-rollout scheduler alive even if auth is not ready at
@@ -453,7 +478,7 @@
   if(!RELEASE_APPROVED){
    const poll=()=>{
     if(candidate()&&!root.document?.hidden&&!root.MC_CATALOG_BOOT_PENDING&&!root.MC_CATALOG_PROTECTION_PENDING&&typeof db!=='undefined'&&db&&DBN==='comicteca-user-'+MC_ACCOUNT_ID&&!job&&!timer){
-     work('both').catch(e=>console.warn('MI COMICTECA recuperación automática pendiente',e));
+     work('both',true).catch(e=>console.warn('MI COMICTECA recuperación automática pendiente',e));
     }
     setTimeout(poll,20000);
    };

@@ -79,7 +79,7 @@ test('unexpected account identity during token refresh is rejected',async()=>{
 test('deployment HTML references new account and diagnostic versions',()=>{
  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
  assert.match(html,/src="app1\.js\?v=[A-Za-z0-9_-]+"/);
- for(const marker of ['commercial-billing.js?v=20261116-auth-badjwt403','account-storage-diagnostic.js?v=20261116-auth-badjwt403'])assert.ok(html.includes(marker),marker);
+ for(const marker of ['commercial-billing.js?v=20261221-quota1','account-storage-diagnostic.js?v=20261116-auth-badjwt403'])assert.ok(html.includes(marker),marker);
 });
 
 test('simultaneous membership and collection checks refresh once',async()=>{
@@ -242,4 +242,30 @@ test('scanned single volume keeps its code, credits and cover across repeated sa
    if(downloadable)assert.equal(saved.coverKey,'private');else assert.equal(saved.coverUrl,url);
   }
  }
+});
+test('Background checks read one timestamp, preserve pending work and always honour manual sync',async()=>{
+ const database={},uid=UID;
+ let n=0,stamp='2026-12-01T10:00:00Z',count=16776,queued=[],blocked=false;
+ const c={db:database,DBN:'comicteca-user-'+uid,MC_ACCOUNT_ID:uid,URL,URLSearchParams,console,
+  MI_COMICOTECA_CLOUD:{url:'https://example.test',publishableKey:'public'},
+  CommercialBilling:{currentUser:async()=>({id:uid})},MCAutoCoversV4:{},
+  localStorage:storage({[KEY]:JSON.stringify(session())}),MCAutoSyncV4:{
+   txRows:async()=>queued,syncNow:async()=>{n++;return {sent:{pending:0},received:{conflicts:[]}}}
+  },
+  fetch:async(url,opt)=>{
+   if(url.includes('/auth/'))return {ok:true,json:async()=>({id:uid,app_metadata:{mc_sync_v4_enabled:true}})};
+   const q=new URL(url).searchParams;
+   assert.equal(q.get('user_id'),'eq.'+uid);assert.equal(q.get('select'),'updated_at');assert.equal(q.get('limit'),'1');
+   assert.equal(opt.headers.Prefer,'count=exact');
+   if(blocked)return {ok:false,status:402};
+   return {ok:true,headers:{get:()=> '0-0/'+count},json:async()=>[{updated_at:stamp}]};
+  }};
+ const src=fs.readFileSync(path.join(root,'sync-auto-runtime-v4.js'),'utf8');
+ vm.runInNewContext(src.replace('root.MCAutoSyncRuntimeV4=api;', 'root.tick=()=>work("both",true);root.manual=api.syncNow;'),c);
+ await c.tick();await c.tick();assert.equal(n,1);
+ stamp='2026-12-01T10:01:00Z';await c.tick();assert.equal(n,2);
+ count--;await c.tick();assert.equal(n,3);
+ queued=[{uid}];await c.tick();assert.equal(n,4);
+ queued=[];await c.manual();assert.equal(n,5);
+ blocked=true;await assert.rejects(c.tick(),/402/);assert.equal(n,5);
 });

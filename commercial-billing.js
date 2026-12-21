@@ -33,7 +33,9 @@
    try{sessionStorage.setItem(SESSION,JSON.stringify(stored))}catch(_){}
   }
  });
- async function auth(path,opt={}){const c=cfg(),h=new Headers(opt.headers||{});h.set('apikey',c.publishableKey);return fetch(c.url+path,{...opt,headers:h})}
+ async function auth(path,opt={}){const c=cfg(),h=new Headers(opt.headers||{});h.set('apikey',c.publishableKey);const response=await fetch(c.url+path,{...opt,headers:h});
+  if(response.status===402)throw Error('El servicio está temporalmente limitado. Inténtalo más tarde. No necesitas cambiar tu contraseña.');
+  return response}
  async function signIn(email,password){email=String(email||'').trim();password=String(password||'');if(!email||!password)throw Error('Introduce tu email y contraseña para entrar.');const r=await auth('/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.msg||j.message||j.error_description||'No se pudo iniciar sesión');setSession(j);location.reload();return j}
  async function signUp(email,password){email=String(email||'').trim();password=String(password||'');if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Introduce un correo electrónico válido antes de crear la cuenta.');if(password.length<6)throw Error('La contraseña debe tener al menos 6 caracteres.');const r=await auth('/auth/v1/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});const j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.msg||j.message||j.error_description||'No se pudo crear la cuenta');if(j.access_token){setSession(j);location.reload()}return j}
  // Supabase Auth returns HTTP 403 (bad_jwt), not just 401, for an expired JWT.
