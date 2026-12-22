@@ -186,7 +186,7 @@ function cleanComic(r={}){const a=r.authors&&typeof r.authors==='object'&&!Array
 function issueNumberLabel(r){const raw=String(r?.issueNr??r?.issue??'').trim();if(!raw||/^(?:\[?n{1,3}\]?|\[?s\/?n\]?|\[?sin\s*n[uú]mero\]?|[-—?])$/i.test(raw))return 'N.º sin identificar';return '#'+raw}
 function collectionParts(r){return {publisher:r.publisher||'',header:r.catalogHeader||r.series||'',volume:r.volume||'',stage:r.stage||'',year:String(r.startYear||'')}}
 function ckey(r){const c=collectionParts(r);return [c.publisher,c.header,c.volume,c.stage,c.year].map(norm).join('|')}
-function clabel(r){const c=collectionParts(r);return [c.publisher,c.header,c.volume&&('Vol. '+c.volume),c.stage,c.year].filter(Boolean).join(' · ')}
+function clabel(r){const c=collectionParts(r);return [c.publisher,c.header,c.volume&&('Vol. '+c.volume),c.year].filter(Boolean).join(' · ')}
 function statusPill(s){return s==='In Collection'?'<span class="pill in">En colección</span>':s==='On Wish List'?'<span class="pill wish">Wishlist</span>':`<span class="pill">${esc(s||'Sin estado')}</span>`}
 function img(r,cls='cover'){const u=String(r.coverUrl||'').trim();return u&&/^https:\/\//i.test(u)?`<img class="${cls}" src="${esc(u)}" alt="Portada" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.outerHTML='<div class=&quot;${cls} coverph&quot;>Sin portada</div>'">`:`<div class="${cls} coverph">Sin portada</div>`}
 function head(t,s,a=''){return `<div class="top"><div><h1>${t}</h1><div class="sub">${s}</div></div><div class="actions">${a}</div></div>`}

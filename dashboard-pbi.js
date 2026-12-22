@@ -118,7 +118,7 @@
   function monthKey(v){const s=String(v||'');return /^\d{4}-\d{2}/.test(s)?s.slice(0,7):'';}
   function safeParam(value){return encodeURIComponent(value).replace(/'/g,'%27');}
   function bars(items,kind,limit=9){const a=items.slice(0,limit),mx=Math.max(1,...a.map(x=>x[1]));return a.map(([k,v])=>`<button class="pbi-bar-row" onclick="PbiDashboard.filter('${kind}','${safeParam(k)}')"><span class="pbi-label" title="${esc(k)}">${esc(k)}</span><span class="pbi-track"><i style="width:${Math.max(4,100*v/mx)}%"></i></span><b>${fmt(v)}</b></button>`).join('')+(items.length>limit?`<details class="pbi-all-groups"><summary>Ver los ${fmt(items.length)} grupos</summary>${bars(items.slice(limit),kind,items.length)}</details>`:'');}
-  function collectionProgress(items){return items.slice(0,10).map(x=>{const pct=x.total?Math.min(100,Math.round(100*(x.total-x.missing)/x.total)):0,s=x.sample||{};return `<button class="pbi-progress-row" onclick="PbiDashboard.openCollection('${safeParam(x.key)}')"><span><b>${esc(s.catalogHeader||s.series||'Colección')}</b><small>${esc([s.publisher,s.volume,s.stage,s.startYear].filter(Boolean).join(' · '))}</small></span><span class="pbi-progress ${pct>=100?'pbi-complete':pct>=75?'pbi-high':pct>=50?'pbi-medium':pct>=25?'pbi-low':'pbi-critical'}"><i style="width:${pct}%"></i></span><strong>${fmt(x.missing)} por conseguir · ${pct}%</strong></button>`}).join('');}
+  function collectionProgress(items){return items.slice(0,10).map(x=>{const pct=x.total?Math.min(100,Math.round(100*(x.total-x.missing)/x.total)):0,s=x.sample||{};return `<button class="pbi-progress-row" onclick="PbiDashboard.openCollection('${safeParam(x.key)}')"><span><b>${esc(s.catalogHeader||s.series||'Colección')}</b><small>${esc([s.publisher,s.volume,s.startYear].filter(Boolean).join(' · '))}</small></span><span class="pbi-progress ${pct>=100?'pbi-complete':pct>=75?'pbi-high':pct>=50?'pbi-medium':pct>=25?'pbi-low':'pbi-critical'}"><i style="width:${pct}%"></i></span><strong>${fmt(x.missing)} por conseguir · ${pct}%</strong></button>`}).join('');}
   function qualityCard(label,value,total,action){const pct=total?Math.round(value*100/total):0;return `<button class="pbi-quality" onclick="${action}"><span>${label}</span><b>${fmt(value)}</b><small>${pct}% del catálogo</small><i><em style="width:${pct}%"></em></i></button>`;}
   function monthBars(purchases){const m={};purchases.forEach(x=>{const k=monthKey(x.date);if(k)m[k]=(m[k]||0)+num(x.price)+num(x.shipping)});const a=Object.entries(m).sort((a,b)=>a[0].localeCompare(b[0])).slice(-12),mx=Math.max(1,...a.map(x=>x[1]));return `<div class="pbi-months">${a.map(([k,v])=>`<div title="${k}: ${money(v)}"><i style="height:${Math.max(5,100*v/mx)}%"></i><small>${k.slice(5)}</small></div>`).join('')||'<span class="muted">Sin compras fechadas</span>'}</div>`;}
   // Universe and protagonist are independent classifications. Historical
@@ -126,7 +126,10 @@
   function universeName(x){
     return String(x.universe||'').trim()||'Sin identificar';
   }
+  const edition=x=>window.MCSubjects?.edition(x)??x;
+  const seriesKey=x=>typeof mcSeriesCollectionKey==='function'?mcSeriesCollectionKey(x):ckey({...edition(x),stage:''});
   function characterName(x){
+    if(window.MCSubjects)return window.MCSubjects.label(x.character)||'Sin identificar';
     return String(x.character||'').trim()||'Sin identificar';
   }
   function drillRows(rows){
@@ -138,14 +141,18 @@
     const selected=drillRows(rows),owned=selected.filter(x=>x.status==='In Collection'),wish=selected.filter(x=>x.status==='On Wish List');
     const secondary=drill.kind==='character'?countBy(selected,universeName):countBy(selected,characterName);
     const seriesMap=new Map();
-    selected.forEach(x=>{const key=ckey(x);if(!seriesMap.has(key))seriesMap.set(key,{key,sample:x,count:0});seriesMap.get(key).count++;});
+    selected.forEach(x=>{const key=seriesKey(x);
+      if(!seriesMap.has(key))seriesMap.set(key,{key,sample:edition(x),count:0,owned:0,wish:0});
+      const g=seriesMap.get(key);g.count++;
+      if(x.status==='In Collection')g.owned++;
+      if(x.status==='On Wish List')g.wish++;});
     const series=[...seriesMap.values()].sort((a,b)=>b.count-a.count);
     const heading=({publisher:'Editorial',universe:'Universo',character:'Personaje',author:'Autor',decade:'Década'})[drill.kind]||'Filtro';
-    const details=selected.map(x=>`<tr><td>${esc(x.publisher||'Sin dato')}</td><td>${esc(x.catalogHeader||x.series||'Sin cabecera')}</td><td>${esc(x.volume||x.stage||'—')}</td><td>${esc(x.issueNr??x.issue??x.number??'—')}</td><td>${esc(x.title||'Sin título acreditado')}</td><td>${esc(x.status==='In Collection'?'En colección':x.status==='On Wish List'?'Wishlist':x.status||'Sin estado')}</td></tr>`).join('');
+    const details=selected.map(x=>`<tr><td>${esc(x.publisher||'Sin dato')}</td><td>${esc(x.catalogHeader||x.series||'Sin cabecera')}</td><td>${esc(edition(x).volume||'—')}</td><td>${esc(x.issueNr??x.issue??x.number??'—')}</td><td>${esc(x.title||'Sin título acreditado')}</td><td>${esc(x.status==='In Collection'?'En colección':x.status==='On Wish List'?'Wishlist':x.status||'Sin estado')}</td></tr>`).join('');
     return `<section class="pbi-drill" aria-label="Desglose interactivo"><div class="pbi-drill-head"><div><small>DESGLOSE · ${heading}</small><h2>${esc(drill.value)}</h2><p>Explora los datos sin salir del dashboard. Las cifras reflejan los registros actuales.</p></div><button class="btn sm" onclick="PbiDashboard.clearDrill()">✕ Cerrar desglose</button></div>
-      <div class="pbi-drill-kpis"><div><small>En colección</small><b>${fmt(owned.length)}</b></div><div><small>Wishlist</small><b>${fmt(wish.length)}</b></div><div><small>Series / etapas</small><b>${fmt(series.length)}</b></div><div><small>Editoriales</small><b>${fmt(countBy(selected,x=>x.publisher).length)}</b></div></div>
-      <div class="pbi-drill-grid"><div><h3>${drill.kind==='character'?'Universos':'Personajes'}</h3>${bars(secondary,drill.kind==='character'?'universe':'character',12)||'<p class="muted">Sin datos</p>'}</div><div><h3>Series y etapas</h3>${series.map(item=>`<button type="button" class="pbi-drill-series pbi-series-link" onclick="PbiDashboard.openCollection('${safeParam(item.key)}')" title="Abrir colección"><span>${esc([item.sample.publisher,item.sample.catalogHeader||item.sample.series||'Sin cabecera',item.sample.volume||item.sample.stage||'Sin etapa',item.sample.startYear||'Sin año'].join(' · '))}<small>Universo: ${esc(universeName(item.sample))} · Personaje: ${esc(characterName(item.sample))}</small></span><b>${fmt(item.count)} ↗</b></button>`).join('')||'<p class="muted">Sin datos</p>'}</div></div>
-      <details class="pbi-drill-table"><summary>Ver todos los ejemplares (${fmt(selected.length)})</summary><div class="pbi-drill-scroll"><table><thead><tr><th>Editorial</th><th>Cabecera</th><th>Volumen / etapa</th><th>N.º</th><th>Título</th><th>Estado</th></tr></thead><tbody>${details}</tbody></table></div></details>
+      <div class="pbi-drill-kpis"><div><small>En colección</small><b>${fmt(owned.length)}</b></div><div><small>Wishlist</small><b>${fmt(wish.length)}</b></div><div><small>Colecciones</small><b>${fmt(series.length)}</b></div><div><small>Editoriales</small><b>${fmt(countBy(selected,x=>x.publisher).length)}</b></div></div>
+      <div class="pbi-drill-grid"><div><h3>${drill.kind==='character'?'Universos':'Personajes'}</h3>${bars(secondary,drill.kind==='character'?'universe':'character',12)||'<p class="muted">Sin datos</p>'}</div><div><h3>Colecciones</h3>${series.map(item=>`<button type="button" class="pbi-drill-series pbi-series-link" onclick="PbiDashboard.openCollection('${safeParam(item.key)}')" title="Abrir colección"><span>${esc([item.sample.publisher,item.sample.catalogHeader||item.sample.series||'Sin cabecera',item.sample.volume?'Vol. '+item.sample.volume:'',item.sample.startYear].filter(Boolean).join(' · '))}<small>${fmt(item.owned)} en colección · ${fmt(item.wish)} wishlist</small><small>Universo: ${esc(universeName(item.sample))} · Personaje: ${esc(characterName(item.sample))}</small></span><b>${fmt(item.count)} ↗</b></button>`).join('')||'<p class="muted">Sin datos</p>'}</div></div>
+      <details class="pbi-drill-table"><summary>Ver todos los ejemplares (${fmt(selected.length)})</summary><div class="pbi-drill-scroll"><table><thead><tr><th>Editorial</th><th>Cabecera</th><th>Volumen</th><th>N.º</th><th>Título</th><th>Estado</th></tr></thead><tbody>${details}</tbody></table></div></details>
     </section>`;
   }
   function clearDrill(){drill=null;if(typeof render==='function')return render();}
@@ -156,7 +163,7 @@
     // only "complete" when a documented Maestro total exists.
     const master=await allStore('master');
     // Merge bibliographic classification for display only; never rewrite personal
-    // records or infer universe/character from the collection title.
+    // records. Use curated titles only for missing classifications.
     const masterByIssue=new Map(),masterByCollection=new Map();
     const issueNumber=x=>String(x.issueNr??x.issue??x.number??'').trim();
     const issueIdentity=x=>ckey(x)+'|'+issueNumber(x);
@@ -184,15 +191,24 @@
     const classifiedRows=rows.map(x=>{
       const exact=issueNumber(x)?(masterByIssue.get(issueIdentity(x))||{}):{};
       const series=masterByCollection.get(ckey(x))||{};
+      const personal=window.MCSubjects?.enrich(x)??x;
       return {...x,
-        universe:String(x.universe||'').trim()||String(exact.universe||'').trim()||series.universe||'',
-        character:String(x.character||'').trim()||String(exact.character||'').trim()||series.character||'',
+        universe:String(personal.universe||'').trim()||String(exact.universe||'').trim()||series.universe||'',
+        character:String(personal.character||'').trim()||String(exact.character||'').trim()||series.character||'',
         group:String(x.group||'').trim()||String(exact.group||'').trim()||series.group||'',
         // Bibliographic author credits belong to the exact issue. Enrich the
         // dashboard view only; never persist them into the user's collection.
         ...Object.fromEntries(['writer','writers','script','author','authors','artist','artists','penciller'].map(field=>[field,x[field]??exact[field]??'']))
       };
     });
+    const names=new Map();
+    for(const row of classifiedRows){
+      const name=characterName(row);
+      if(name==='Sin identificar')continue;
+      const key=name.toLocaleLowerCase('es');
+      if(!names.has(key))names.set(key,name);
+      row.character=names.get(key);
+    }
     const scoped=scopeRows(classifiedRows);
     // Personal collection progress: only wishlist issues are missing.
     // The shared Maestro is NOT the user's purchase checklist.
@@ -200,8 +216,8 @@
     const issueKey=x=>String(x.issueNr??x.issue??x.number??'').trim();
     rows.forEach((x,index)=>{
       if(!['In Collection','On Wish List'].includes(x.status))return;
-      const key=ckey(x);
-      if(!collections.has(key))collections.set(key,{key,sample:x,owned:new Set(),wishlist:new Set()});
+      const key=seriesKey(x);
+      if(!collections.has(key))collections.set(key,{key,sample:edition(x),owned:new Set(),wishlist:new Set()});
       const item=collections.get(key);
       const number=issueKey(x);
       // Use a stable record identity when no issue number is present.
@@ -233,8 +249,8 @@
       ${drillPanel(scoped)}
       <div class="pbi-grid pbi-grid-3">
         <section class="pbi-panel"><div class="pbi-title"><b>Editoriales</b><span>Clic para filtrar</span></div>${bars(pubs,'publisher')||'<div class="muted">Sin datos</div>'}</section>
-        <section class="pbi-panel"><div class="pbi-title"><b>Personajes</b><span>Clasificación específica · sin identificar si falta</span></div>${bars(characters,'character')||'<div class="muted">Sin datos</div>'}</section>
-        <section class="pbi-panel"><div class="pbi-title"><b>Universos</b><span>Clasificación específica · sin identificar si falta</span></div>${bars(universes,'universe')||'<div class="muted">Sin datos</div>'}</section>
+        <section class="pbi-panel"><div class="pbi-title"><b>Personajes</b><span>Según la ficha y la cabecera</span></div>${bars(characters,'character')||'<div class="muted">Sin datos</div>'}</section>
+        <section class="pbi-panel"><div class="pbi-title"><b>Universos</b><span>Según la ficha y la cabecera</span></div>${bars(universes,'universe')||'<div class="muted">Sin datos</div>'}</section>
         <section class="pbi-panel"><div class="pbi-title"><b>Autores</b><span>Guionistas y artistas</span></div>${bars(authors,'author')||'<div class="muted">Sin datos de autores</div>'}</section>
         <section class="pbi-panel"><div class="pbi-title"><b>Décadas</b><span>Año de inicio</span></div>${bars(decades,'decade')||'<div class="muted">Sin datos</div>'}</section>
         <section class="pbi-panel"><div class="pbi-title"><b>Evolución de compras</b><span>Gasto · últimos 12 meses</span></div>${monthBars(purchases)}<button class="btn sm" onclick="PbiDashboard.goto('purchases')">Abrir compras</button></section>
@@ -245,7 +261,7 @@
     </div>`;
   }
   async function goto(v,status){await route(v);if(status&&v==='catalog'){filters.status=status;await render();}}
-  async function filter(kind,value){const v=decodeURIComponent(value);if(['publisher','character','universe','author','decade'].includes(kind)){drill={kind,value:v};if(typeof render==='function')await render();return;}current='catalog';page=1;filters={status:'In Collection'};if(kind==='author')filters.q=v;else if(kind==='decade')filters.q=v.split('–')[0];setNav('catalog');await render();}
+  async function filter(kind,value){const raw=decodeURIComponent(value),v=kind==="character"?(window.MCSubjects?.label(raw)||raw):raw;if(['publisher','character','universe','author','decade'].includes(kind)){drill={kind,value:v};if(typeof render==='function')await render();return;}current='catalog';page=1;filters={status:'In Collection'};if(kind==='author')filters.q=v;else if(kind==='decade')filters.q=v.split('–')[0];setNav('catalog');await render();}
   async function openCollection(encoded){const key=decodeURIComponent(encoded);current='series';page=1;setNav('series');await render();if(typeof openSeries==='function')return openSeries(encodeURIComponent(key));if(typeof window.openCollection==='function' && window.openCollection!==window.PbiDashboard.openCollection)return window.openCollection(encodeURIComponent(key));}
   window.PbiDashboard={view,friends,goto,filter,openCollection,clearDrill,setScope};
   window.dashboard=view;

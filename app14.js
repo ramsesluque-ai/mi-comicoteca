@@ -20,7 +20,11 @@ function mcRememberSeriesScroll(){mcSeriesScrollTop=$('#modal .modalbody')?.scro
 async function mcEditFromSeries(id,encoded){mcRememberSeriesScroll();mcSeriesReturnEncoded=encoded;mcEditingFromSeries=true;await editComic(id)}
 
 openSeries=async function(encoded){
-  const k=decodeURIComponent(encoded),r=(await allStore('comics')).filter(x=>(typeof mcSeriesCollectionKey==='function'?mcSeriesCollectionKey(x):ckey(x))===k).sort((a,b)=>typeof mcIssueCmp==='function'?mcIssueCmp(a,b):num(a.issueNr)-num(b.issueNr)),sample=r[0];
+  const raw=decodeURIComponent(encoded),rows=await allStore('comics');
+  const key=typeof mcSeriesCollectionKey==='function'?mcSeriesCollectionKey:ckey;
+  const source=rows.find(x=>ckey(x)===raw),k=source?key(source):raw;
+  encoded=encodeURIComponent(k);
+  const r=rows.filter(x=>key(x)===k).sort((a,b)=>typeof mcIssueCmp==='function'?mcIssueCmp(a,b):num(a.issueNr)-num(b.issueNr)),sample=r[0]&&(window.MCSubjects?.edition(r[0])??r[0]);
   mcSeriesReturnEncoded=encoded;mcEditingFromSeries=false;
   if(!sample){toast('Esta colección ya no tiene registros');return mcCloseSeries()}
   $('#modal').innerHTML=`<div class="modalbox"><div class="modalhead"><div><b>${esc(clabel(sample))}</b><div class="muted small">${r.filter(x=>x.status==='In Collection').length} en colección · ${r.filter(x=>x.status==='On Wish List').length} wishlist · ${r.length} registros</div></div><button class="btn" onclick="mcCloseSeries()">Cerrar</button></div><div class="modalbody"><div class="issue-grid">${r.map(x=>`<article class="issue-card"><div onclick="mcEditFromSeries('${esc(x.id)}','${esc(encoded)}')" style="cursor:pointer">${img(x,'cover issuecover')}</div><div class="issue-body"><div class="issue-no">#${esc(x.issueNr||x.issue||'—')}</div><div class="issue-title" onclick="mcEditFromSeries('${esc(x.id)}','${esc(encoded)}')" style="cursor:pointer">${esc(x.title||x.subtitle||'Sin título')}</div><div>${statusPill(x.status)}</div>${x.status==='In Collection'?'<div class="small" style="margin:6px 0;white-space:normal">'+esc(MCGrades.price(x)?'Precio estimado · '+money(MCGrades.price(x)):'Sin valorar')+'</div>':''}<div class="issue-actions"  style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px"><button class="btn sm" type="button" onclick="mcEditFromSeries('${esc(x.id)}','${esc(encoded)}')">Editar</button><button class="btn sm primary" type="button" onclick="mcQuickSearchSeriesIssue('${esc(x.id)}','${esc(encoded)}',event)">⌕ Buscar datos y portada</button></div></div></article>`).join('')}</div></div></div>`;

@@ -123,7 +123,7 @@ renderMaster=async function(){
    if(!name||existingNames.has(mcSENorm(name)))continue;
    if(q&&!textMatch([r.publisher,name,r.title,r.isbn,r.issueNr].join(' ')))continue;
    if(state.header||state.volume||state.stage||state.year)continue;
-   const key=ckey(r);
+   const key=mcSeriesCollectionKey(r);
    if(!missing.has(key))missing.set(key,{sample:r,count:0,cover:null});
    const g=missing.get(key);g.count++;if(!g.cover&&(r.coverKey||r.coverUrl||r.coverData||r.coverBlob))g.cover=r;
  }
@@ -137,18 +137,17 @@ renderMaster=async function(){
  for(const [key,g] of groups){
    const r=g.sample;
    if(mcSENorm(r.publisher)!=='novaro'||mcSENorm(r.catalogHeader||r.series)!=='batman'||String(r.startYear)!=='1954'||String(r.stage||'').trim())continue;
-   const eagle=[...groups.values()].filter(v=>{const e=v.sample;return mcSENorm(e.publisher)==='novaro'&&mcSENorm(e.catalogHeader||e.series)==='batman'&&String(e.startYear)==='1954'&&mcSENorm(e.stage)==='serie aguila';});
-   g.novaroTotalEntries=(g.uniqueIssueNumbers?.size||0)+eagle.reduce((n,v)=>n+v.count,0);
+   g.novaroTotalEntries=g.count;
  }
  const list=[...groups.entries()].sort((a,b)=>mcMasterGroupLabel(a[1].sample).localeCompare(mcMasterGroupLabel(b[1].sample),'es',{numeric:true}));
  const per=48,pages=Math.max(1,Math.ceil(list.length/per));state.page=Math.min(state.page,pages);
  const slice=list.slice((state.page-1)*per,state.page*per);
  body.innerHTML='<div class="mc-master-summary"><strong>'+esc(pub)+'</strong><span>'+list.length.toLocaleString('es-ES')+' colecciones · '+filtered.length.toLocaleString('es-ES')+' números</span></div>'+
- '<div class="series-grid visual mc-master-series-grid">'+slice.map(([key,g])=>{const r=g.sample;return '<article class="series-card visual mc-master-series-card" data-master-series="'+encodeURIComponent(key)+'" tabindex="0" role="button" aria-label="Abrir '+esc(mcMasterGroupLabel(r))+'"><div class="series-cover">'+((g.cover||r).coverKey||(g.cover||r).coverUrl||(g.cover||r).coverData||(g.cover||r).coverBlob?img(g.cover||r,'cover seriescover'):'<img class="cover seriescover" src="/assets/maestro-sin-portada.svg" alt="Sin portada" loading="lazy">')+'</div><div class="series-content"><div class="comic-kicker">'+esc(r.publisher)+'</div><div class="series-title">'+esc(r.catalogHeader||r.series||'Sin cabecera')+'</div><div class="master-meta">'+esc([r.volume&&'Vol. '+r.volume,r.stage,r.startYear].filter(Boolean).join(' · ')||'Edición sin identificar')+'</div><div class="series-stats">'+(g.uniqueIssueNumbers?'Numeración 1–1.301 · '+(g.novaroTotalEntries||g.uniqueIssueNumbers.size).toLocaleString('es-ES')+' fichas contabilizadas (incluye Serie Águila)':g.count.toLocaleString('es-ES')+' números en Maestro')+'</div><div class="mc-master-open">Ver números</div></div></article>'}).join('')+'</div>'+pager(list.length,pages);
+ '<div class="series-grid visual mc-master-series-grid">'+slice.map(([key,g])=>{const r=window.MCSubjects?.edition(g.sample)??g.sample;return '<article class="series-card visual mc-master-series-card" data-master-series="'+encodeURIComponent(key)+'" tabindex="0" role="button" aria-label="Abrir '+esc(mcMasterGroupLabel(r))+'"><div class="series-cover">'+((g.cover||r).coverKey||(g.cover||r).coverUrl||(g.cover||r).coverData||(g.cover||r).coverBlob?img(g.cover||r,'cover seriescover'):'<img class="cover seriescover" src="/assets/maestro-sin-portada.svg" alt="Sin portada" loading="lazy">')+'</div><div class="series-content"><div class="comic-kicker">'+esc(r.publisher)+'</div><div class="series-title">'+esc(r.catalogHeader||r.series||'Sin cabecera')+'</div><div class="master-meta">'+esc([r.volume&&'Vol. '+r.volume,r.startYear].filter(Boolean).join(' · ')||'Edición sin identificar')+'</div><div class="series-stats">'+(g.uniqueIssueNumbers?'Numeración 1–1.301 · '+(g.novaroTotalEntries||g.uniqueIssueNumbers.size).toLocaleString('es-ES')+' fichas contabilizadas (incluye Serie Águila)':g.count.toLocaleString('es-ES')+' números en Maestro')+'</div><div class="mc-master-open">Ver números</div></div></article>'}).join('')+'</div>'+pager(list.length,pages);
  if(personalCards.length){
    const section=document.createElement('section');
    section.className='mc-master-personal-only';
-   section.innerHTML='<h3>Series de tu catálogo pendientes de incorporar al Maestro</h3><p>Estos registros proceden de tu colección personal; todavía no se han verificado como fichas del Maestro.</p><div class="series-grid visual mc-master-series-grid">'+personalCards.map(([key,g])=>{const r=g.sample;return '<article class="series-card visual mc-master-series-card" data-master-personal="'+encodeURIComponent(key)+'" tabindex="0" role="button"><div class="series-cover">'+((g.cover||r).coverKey||(g.cover||r).coverUrl||(g.cover||r).coverData||(g.cover||r).coverBlob?img(g.cover||r,'cover seriescover'):'<img class="cover seriescover" src="/assets/maestro-sin-portada.svg" alt="Sin portada" loading="lazy">')+'</div><div class="series-content"><div class="comic-kicker">'+esc(r.publisher)+' · Catálogo personal</div><div class="series-title">'+esc(r.catalogHeader||r.series)+'</div><div class="master-meta">'+esc([r.volume&&'Vol. '+r.volume,r.stage,r.startYear].filter(Boolean).join(' · ')||'Edición por verificar')+'</div><div class="series-stats">'+g.count+' números personales</div><div class="mc-master-open">Abrir colección</div></div></article>'}).join('')+'</div>';
+   section.innerHTML='<h3>Series de tu catálogo pendientes de incorporar al Maestro</h3><p>Estos registros proceden de tu colección personal; todavía no se han verificado como fichas del Maestro.</p><div class="series-grid visual mc-master-series-grid">'+personalCards.map(([key,g])=>{const r=window.MCSubjects?.edition(g.sample)??g.sample;return '<article class="series-card visual mc-master-series-card" data-master-personal="'+encodeURIComponent(key)+'" tabindex="0" role="button"><div class="series-cover">'+((g.cover||r).coverKey||(g.cover||r).coverUrl||(g.cover||r).coverData||(g.cover||r).coverBlob?img(g.cover||r,'cover seriescover'):'<img class="cover seriescover" src="/assets/maestro-sin-portada.svg" alt="Sin portada" loading="lazy">')+'</div><div class="series-content"><div class="comic-kicker">'+esc(r.publisher)+' · Catálogo personal</div><div class="series-title">'+esc(r.catalogHeader||r.series)+'</div><div class="master-meta">'+esc([r.volume&&'Vol. '+r.volume,r.startYear].filter(Boolean).join(' · ')||'Edición por verificar')+'</div><div class="series-stats">'+g.count+' números personales</div><div class="mc-master-open">Abrir colección</div></div></article>'}).join('')+'</div>';
    body.appendChild(section);
  }
  bind();
@@ -158,7 +157,7 @@ renderMaster=async function(){
 // explicit and use the Maestro issue layout rather than the personal collection modal.
 async function openPersonalReference(encoded){
  const key=decodeURIComponent(encoded);
- const rows=(await allStore('comics')).filter(x=>ckey(x)===key).sort((a,b)=>num(a.issueNr??a.issue)-num(b.issueNr??b.issue));
+ const rows=(await allStore('comics')).filter(x=>mcSeriesCollectionKey(x)===key).sort((a,b)=>num(a.issueNr??a.issue)-num(b.issueNr??b.issue));
  if(!rows.length){toast('No se encontraron las fichas personales');return;}
  const sample=rows[0],modal=document.getElementById('modal');if(!modal)return;
  // Mirror the verified Maestro modal's visual structure. Personal-only rows are

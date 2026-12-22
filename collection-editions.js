@@ -58,8 +58,8 @@
   const map=new Map();
   for(const x of rows){
    if(x.status!=='In Collection')continue;
-   const k=mcSeriesCollectionKey(x);
-   if(!map.has(k))map.set(k,{publisher:field(x.publisher),name:title(x)||'Sin cabecera',meta:[field(x.publisher)||'Sin editorial',x.volume,x.stage,x.startYear].filter(Boolean).join(' · '),items:[]});
+   const k=mcSeriesCollectionKey(x),s=window.MCSubjects?.edition(x)??x;
+   if(!map.has(k))map.set(k,{publisher:field(s.publisher),name:title(s)||'Sin cabecera',meta:[field(s.publisher)||'Sin editorial',s.volume,s.startYear].filter(Boolean).join(' · '),items:[]});
    map.get(k).items.push(x);
   }
   return [...map.values()].map(g=>{
