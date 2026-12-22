@@ -1,6 +1,13 @@
 'use strict';
 /* Master series browser: same series-card layout as personal Collections. Publisher chunks load on demand. */
 (function(){
+function publisherMark(name){
+ const words=normalize(name).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+ const primary=words.filter(w=>!/^(editorial|ediciones|de|la|del|y|el|s|a|l)$/i.test(w));
+ const parts=primary.length?primary:words;
+ const letters=parts.length>1?parts[0][0]+parts[1][0]:(parts[0]||'').slice(0,2);
+ return '<span class="mc-pub-mark" aria-hidden="true">'+esc(letters.toLocaleUpperCase('es'))+'</span>';
+}
 const state={publisher:'',q:'',header:'',volume:'',stage:'',year:'',page:1,serial:0};
 const normalize=v=>String(v??'').trim();
 const option=(value,label,selected)=>'<option value="'+esc(value)+'"'+(value===selected?' selected':'')+'>'+esc(label)+'</option>';
@@ -46,7 +53,7 @@ renderMaster=async function(){
    const list=(idx.publishers||[]).filter(p=>!q||textMatch(p.publisher)).sort((a,b)=>(b.priority-a.priority)||b.issues-a.issues);
    const per=36,pages=Math.max(1,Math.ceil(list.length/per));state.page=Math.min(state.page,pages);
    const slice=list.slice((state.page-1)*per,state.page*per);
-   body.innerHTML='<p class="mc-master-help">Selecciona una editorial para ver las colecciones en formato de fichas.</p><div class="mc-master-publishers">'+slice.map(p=>'<button type="button" class="mc-master-publisher" data-master-publisher="'+esc(p.publisher)+'"><strong>'+esc(p.publisher)+'</strong><small>'+p.series.toLocaleString('es-ES')+' series · '+p.issues.toLocaleString('es-ES')+' números</small></button>').join('')+'</div>'+pager(list.length,pages);
+   body.innerHTML='<p class="mc-master-help">Selecciona una editorial para ver las colecciones en formato de fichas.</p><div class="mc-master-publishers">'+slice.map(p=>'<button type="button" class="mc-master-publisher" data-master-publisher="'+esc(p.publisher)+'">'+publisherMark(p.publisher)+'<span class="mc-pub-copy"><strong>'+esc(p.publisher)+'</strong><small>'+p.series.toLocaleString('es-ES')+' series · '+p.issues.toLocaleString('es-ES')+' números</small></span></button>').join('')+'</div>'+pager(list.length,pages);
    bind();return;
  }
  body.innerHTML='<p class="muted">Cargando colecciones de '+esc(pub)+'…</p>';
