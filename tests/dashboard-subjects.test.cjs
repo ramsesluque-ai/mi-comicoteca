@@ -51,3 +51,21 @@ test('La vista final de Colecciones y su modal incluyen el 86 en el volumen comp
  }
  assert.equal(rows[85].stage,'Atlantis Ataca');
 });
+test('La editorial personal prevalece sobre la agrupación del buscador',async()=>{
+ const planeta={...a,publisher:'Planeta / DeAgostini',stage:''},body={},modal={classList:{remove(){}}};
+ const c=setup([a,planeta]);
+ Object.assign(c,{page:1,filters:{publisher:'Fórum'},img:()=>'',statusPill:String,renderSeries(){},openSeries(){},mcSECanonPub:()=>planeta.publisher,mcSEMasterIndex:async()=>({}),mcSEPublisherMeta:()=>[{chunks:['fixture']}],mcSEFetchJSON:async()=>[planeta]});
+ c.document.querySelector=s=>s==='#modal'?modal:s==='#seriesbody'?body:null;
+ for(const f of ['app38','app39'])vm.runInNewContext(read(f),c);
+ for(const publisher of ['Fórum',planeta.publisher]){
+  c.filters={publisher};
+  await c.renderSeries();
+  assert.ok(body.innerHTML.includes('class="comic-kicker">'+publisher+'<'));
+  assert.equal(body.innerHTML.match(/<article/g)?.length,1);
+  await c.openSeries(body.innerHTML.match(/openSeries\('([^']+)'/)[1]);
+  assert.ok(modal.innerHTML.includes(publisher+' · Los 4 Fantásticos'));
+  assert.equal(modal.innerHTML.match(/>#86</g)?.length,1);
+ }
+ c.filters={};await c.renderSeries();
+ assert.equal(body.innerHTML.match(/<article/g)?.length,2);
+});

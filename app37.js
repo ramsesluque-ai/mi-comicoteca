@@ -82,7 +82,7 @@
     const set=(k,v)=>{v=String(v??'').trim();if(!v)return;if(String(next[k]??'').trim()!==v){next[k]=v;changed=true}};
 
     /* La identidad estructural procede del Maestro reconstruido (incluye etapa histórica Novaro). */
-    set('publisher',r.publisher||x.publisher);
+    if(!String(x.publisher??'').trim())set('publisher',r.publisher);
     set('catalogHeader',r.catalogHeader||r.series||x.catalogHeader||x.series);
     set('series',r.series||r.catalogHeader||x.series||x.catalogHeader);
     if(strong){set('volume',r.volume);set('stage',r.stage);set('startYear',r.startYear)}

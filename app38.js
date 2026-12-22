@@ -24,7 +24,9 @@
   }
   window.mcCanonicalSeriesHeader=canonical;
 
+  // The search index includes Fórum under Planeta. Personal shelves distinguish both.
   function pubkey(v){
+    if(/^(?:comics? )?forum$/.test(kn(v)))return 'forum';
     const p=typeof mcSECanonPub==='function'?mcSECanonPub(v):v;
     return kn(p);
   }
@@ -35,6 +37,11 @@
   function fullKey(r){const c=parts(r);return [c.publisher,c.header,c.volume,c.stage,c.year].join('|')}
   // Keep the original issue lookup key for data matching. Navigation ignores story arcs.
   const edition=r=>window.MCSubjects?.edition(r)??r;
+  function displaySample(personal,master){
+    if(!personal)return master;
+    const publisher=pubkey(personal.publisher)==='forum'?'Fórum':personal.publisher;
+    return edition({...personal,...master,publisher:publisher||master?.publisher});
+  }
   function groupKey(r){return fullKey({...edition(r),stage:''})}
   function looseKey(r){const c=parts(edition(r));return [c.publisher,c.header,c.volume,''].join('|')}
   function issueKey(r){
@@ -108,7 +115,7 @@
       if(!g.cover&&(x.coverUrl||x.coverKey||x.coverSourceUrl))g.cover=x;
     }
     let a=Object.entries(m).map(([k,x])=>{
-      const me=st.full.get(k);if(me)x.sample=me.sample;
+      const me=st.full.get(k);x.sample=displaySample(x.sample,me?.sample);
       x.have=x.haveSet.size;x.wish=x.wishSet.size;x.personalTotal=x.personalSet.size;
       x.total=me?.total||x.personalTotal;x.duplicates=Math.max(0,x.inRecords-x.have)+Math.max(0,x.wishRecords-x.wish);
       return [k,x];
@@ -123,13 +130,13 @@
     const raw=decodeURIComponent(encoded),all=await allStore('comics'),st=await currentStatic(all);
     const origin=all.find(x=>fullKey(x)===raw||groupKey(x)===raw);
     const k=origin?resolvedKey(origin,st):raw;
-    const r=all.filter(x=>resolvedKey(x,st)===k).sort((a,b)=>num(a.issueNr)-num(b.issueNr)),ms=st.full.get(k)?.sample,sample=(ms||r[0])&&edition(ms||r[0]);
+    const r=all.filter(x=>resolvedKey(x,st)===k).sort((a,b)=>num(a.issueNr)-num(b.issueNr)),ms=st.full.get(k)?.sample,sample=displaySample(r[0],ms);
     const modal=document.querySelector('#modal');if(!modal)return;
     modal.innerHTML=`<div class="modalbox"><div class="modalhead"><div><b>${esc(sample?clabel(sample):'Colección')}</b><div class="muted small">${new Set(r.filter(x=>x.status==='In Collection').map(issueKey)).size} números en colección · ${new Set(r.filter(x=>x.status==='On Wish List').map(issueKey)).size} wishlist · ${r.length} registros</div></div><button class="btn" onclick="closeModal()">Cerrar</button></div><div class="modalbody"><div class="issue-grid">${r.map(x=>`<article class="issue-card" onclick="editComic('${esc(x.id)}')">${img(x,'cover issuecover')}<div class="issue-body"><div class="issue-no">#${esc(x.issueNr||x.issue||'—')}</div><div class="issue-title">${esc(x.title||x.subtitle||'Sin título')}</div><div>${statusPill(x.status)}</div></div></article>`).join('')}</div></div></div>`;modal.classList.remove('hidden');
   }
 
   try{renderSeries=v50RenderSeries;window.renderSeries=v50RenderSeries;openSeries=v50OpenSeries;window.openSeries=v50OpenSeries}catch{}
-  window.mcCollectionIdentityV50={canonical,fullKey,looseKey,issueKey,currentStatic,resolvedKey};
+  window.mcCollectionIdentityV50={canonical,fullKey,looseKey,issueKey,currentStatic,resolvedKey,pubkey,displaySample};
 
   try{
     const mark='mc_v50_collection_identity_boot';

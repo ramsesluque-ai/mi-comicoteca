@@ -5,7 +5,7 @@
   const api=window.mcCollectionIdentityV50;
   const n=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   const canonHeader=v=>typeof window.mcCanonicalSeriesHeader==='function'?window.mcCanonicalSeriesHeader(v):n(v);
-  const canonPub=v=>typeof mcSECanonPub==='function'?n(mcSECanonPub(v)):n(v);
+  const canonPub=api.pubkey||n;
   const same=(a,b)=>n(a)===n(b);
 
   function applyFilters(rows,f=filters||{}){
@@ -62,8 +62,7 @@
       if(!g.cover&&(x.coverUrl||x.coverKey||x.coverSourceUrl))g.cover=x;
     }
     let a=Object.entries(m).map(([k,x])=>{
-      const me=st.full.get(k);if(me)x.sample=me.sample;
-      x.sample=window.MCSubjects?.edition(x.sample)??x.sample;
+      x.sample=api.displaySample(x.sample,st.full.get(k)?.sample);
       // A merged card must display its canonical edition rather than the
       // first legacy row (which may say Batman - Novaro / year unknown).
       if(k==='novaro|batman|||1954')x.sample={...x.sample,publisher:'Novaro',catalogHeader:'Batman',series:'Batman',volume:'',stage:'',startYear:'1954'};
