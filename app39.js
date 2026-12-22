@@ -9,7 +9,7 @@
   const same=(a,b)=>n(a)===n(b);
 
   function applyFilters(rows,f=filters||{}){
-    let r=rows.slice();
+    let r=rows.map(x=>window.MCSubjects?.edition(x)??x);
     if(f.publisher)r=r.filter(x=>canonPub(x.publisher)===canonPub(f.publisher));
     if(f.catalogHeader)r=r.filter(x=>canonHeader(x.catalogHeader||x.series)===canonHeader(f.catalogHeader));
     if(f.volume)r=r.filter(x=>same(x.volume,f.volume));
@@ -18,7 +18,7 @@
     if(f.status==='__blank__')r=r.filter(x=>!x.status);
     else if(f.status)r=r.filter(x=>x.status===f.status);
     const q=n(f.q||document.querySelector('#sq')?.value||'');
-    if(q)r=r.filter(x=>n([x.publisher,x.catalogHeader,x.series,x.volume,x.stage,x.startYear,x.title,x.issueNr,x.isbn].join(' ')).includes(q));
+    if(q)r=r.filter(x=>n([x.publisher,x.catalogHeader,x.series,x.volume,x.stage,x.startYear,x.title,x.issueNr,x.isbn].join(' ')).includes(q)||n(clabel(x)).includes(q)||n((x.catalogHeader||x.series)+' vol '+x.volume).includes(q));
     return r;
   }
 
@@ -46,7 +46,10 @@
   async function renderSeriesV53(){
     const all=await allStore('comics');
     const st=await api.currentStatic(all);
-    const filtered=applyFilters(all);
+    // A matching issue selects the collection. Count the whole run within the chosen status.
+    const matching=new Set(applyFilters(all).map(x=>api.resolvedKey(x,st)));
+    const filtered=all.filter(x=>matching.has(api.resolvedKey(x,st))&&
+      (!filters.status||(filters.status==='__blank__'?!x.status:x.status===filters.status)));
     const fullGroups=new Map();
     for(const row of all){const key=api.resolvedKey(row,st);if(!fullGroups.has(key))fullGroups.set(key,[]);fullGroups.get(key).push(row)}
     const m={};
@@ -60,6 +63,7 @@
     }
     let a=Object.entries(m).map(([k,x])=>{
       const me=st.full.get(k);if(me)x.sample=me.sample;
+      x.sample=window.MCSubjects?.edition(x.sample)??x.sample;
       // A merged card must display its canonical edition rather than the
       // first legacy row (which may say Batman - Novaro / year unknown).
       if(k==='novaro|batman|||1954')x.sample={...x.sample,publisher:'Novaro',catalogHeader:'Batman',series:'Batman',volume:'',stage:'',startYear:'1954'};
@@ -76,7 +80,7 @@
       const s=x.cover||x.sample;
       const barColor=pct===null?'#42566c':pct===100?'#27c68b':pct>=75?'#7ccf55':pct>=50?'#f0c34e':pct>=25?'#f49a44':'#df6565';
       const dup=x.duplicates?`<div class="muted small">${x.duplicates} registro${x.duplicates===1?'':'s'} duplicado${x.duplicates===1?'':'s'} detectado${x.duplicates===1?'':'s'}</div>`:'';
-      return `<article class="series-card visual" onclick="openSeries('${encodeURIComponent(k)}')"><div class="series-cover">${img(s,'cover seriescover')}</div><div class="series-content"><div class="comic-kicker">${esc(x.sample.publisher||'Sin editorial')}</div><div class="series-title">${esc(x.sample.catalogHeader||x.sample.series)}</div><div class="master-meta">${esc([x.sample.volume&&('Vol. '+x.sample.volume),x.sample.stage,x.sample.startYear].filter(Boolean).join(' · ')||'Edición sin identificar')}</div><div class="progress"><span style="width:${pct===null?0:Math.max(0,Math.min(100,pct))}%;background:${barColor}"></span></div><div class="series-stats"><b>${x.have}</b> en colección · <b>${x.wish}</b> wishlist · <b>${x.total}</b> números registrados</div><div class="series-status-note" style="position:static!important;display:block!important;float:none!important;clear:both!important;width:auto!important;max-width:100%!important;margin:4px 0 0!important;padding:0!important;font-size:11px!important;line-height:1.25!important;font-weight:400!important;letter-spacing:normal!important;white-space:normal!important;overflow-wrap:break-word!important;text-align:left!important;color:${pct===100?'#27c68b':'#9fb3c9'}!important">${x.complete?'✓ Completa · 100%':(pct!==null?`${pct}%`:'Total publicado sin verificar')}</div>${dup}</div></article>`;
+      return `<article class="series-card visual" onclick="openSeries('${encodeURIComponent(k)}')"><div class="series-cover">${img(s,'cover seriescover')}</div><div class="series-content"><div class="comic-kicker">${esc(x.sample.publisher||'Sin editorial')}</div><div class="series-title">${esc(x.sample.catalogHeader||x.sample.series)}</div><div class="master-meta">${esc([x.sample.volume&&('Vol. '+x.sample.volume),x.sample.startYear].filter(Boolean).join(' · ')||'Edición sin identificar')}</div><div class="progress"><span style="width:${pct===null?0:Math.max(0,Math.min(100,pct))}%;background:${barColor}"></span></div><div class="series-stats"><b>${x.have}</b> en colección · <b>${x.wish}</b> wishlist · <b>${x.total}</b> números registrados</div><div class="series-status-note" style="position:static!important;display:block!important;float:none!important;clear:both!important;width:auto!important;max-width:100%!important;margin:4px 0 0!important;padding:0!important;font-size:11px!important;line-height:1.25!important;font-weight:400!important;letter-spacing:normal!important;white-space:normal!important;overflow-wrap:break-word!important;text-align:left!important;color:${pct===100?'#27c68b':'#9fb3c9'}!important">${x.complete?'✓ Completa · 100%':(pct!==null?`${pct}%`:'Total publicado sin verificar')}</div>${dup}</div></article>`;
     }).join('')||'<div class="empty">Sin resultados con estos filtros.</div>'}</div><div class="pager"><span>${a.length.toLocaleString('es-ES')} colecciones · Página ${page}/${pages}</span><span><button class="btn sm" ${page<=1?'disabled':''} onclick="page--;renderSeries()">Anterior</button> <button class="btn sm" ${page>=pages?'disabled':''} onclick="page++;renderSeries()">Siguiente</button></span></div>`;
     const sq=document.querySelector('#sq');if(sq)sq.oninput=()=>{filters.q=sq.value;page=1;renderSeries()};
     if(typeof mcVFPaint==='function')mcVFPaint();

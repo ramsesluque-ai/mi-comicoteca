@@ -39,7 +39,10 @@ const mcVFRenderCatBase=renderCat;
 renderCat=async function(wish=false){await mcVFRenderCatBase(wish);mcVFPaint()};
 
 seriesView=async function(){
-  const r=await allStore('comics'),byPub=mcSeriesFilterRows(r,'publisher'),byHeader=mcSeriesFilterRows(r,'catalogHeader'),byVolume=mcSeriesFilterRows(r,'volume'),byStage=mcSeriesFilterRows(r,'stage');
+  const r=(await allStore('comics')).map(x=>{
+    const edition=window.MCSubjects?.edition(x)??x;
+    return edition===x?x:{...edition,publisher:x.publisher};
+  }),byPub=mcSeriesFilterRows(r,'publisher'),byHeader=mcSeriesFilterRows(r,'catalogHeader'),byVolume=mcSeriesFilterRows(r,'volume'),byStage=mcSeriesFilterRows(r,'stage');
   const sel=(field,label,rows)=>mcSeriesSelect(field,label,rows).replace(`data-f="${field}"`,`onchange="mcSeriesFilterChange('${field}',this.value)"`);
   const status=`<select onchange="mcSeriesStatusChange(this.value)"><option value="">Todos los estados</option><option value="In Collection" ${filters.status==='In Collection'?'selected':''}>En colección</option><option value="On Wish List" ${filters.status==='On Wish List'?'selected':''}>Wishlist</option><option value="__blank__" ${filters.status==='__blank__'?'selected':''}>Sin estado</option></select>`;
   const filtersHtml=`<div class="filter-shell filter-shell-series"><div class="filter-toolbar"><div class="filter-toolbar-title"><div class="filter-toolbar-icon">▦</div><div><b>Filtros de Colecciones</b><span>Navega por editorial, cabecera, volumen, etapa y año sin perder el contexto de la serie</span></div></div><button class="filter-clear" type="button" onclick="mcVFClear('series')">↺ Limpiar filtros</button></div><div class="visual-filters">
@@ -51,7 +54,7 @@ seriesView=async function(){
     ${mcVFCard('vf-green','◷','Año de inicio',sel('startYear','Todos los años',byStage))}
     ${mcVFCard('vf-teal','●','Estado',status)}
   </div><div id="vf-active-row" class="vf-active-row">${mcVFChips()}</div></div>`;
-  return head('Colecciones','Tus series agrupadas por Editorial + Cabecera + Volumen/Etapa + Año. El avance sigue de rojo a verde.')+`<div class="panel">${filtersHtml}<div id="seriesbody"></div></div>`;
+  return head('Colecciones','Las colecciones se agrupan por editorial, cabecera, volumen y año. Puedes filtrar por etapa sin dividir la colección.')+`<div class="panel">${filtersHtml}<div id="seriesbody"></div></div>`;
 };
 
 const mcVFRenderSeriesBase=renderSeries;

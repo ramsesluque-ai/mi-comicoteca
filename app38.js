@@ -33,7 +33,10 @@
     return {publisher:pubkey(c.publisher),header:canonical(c.header),volume:kn(c.volume),stage:kn(c.stage),year:kn(c.year)};
   }
   function fullKey(r){const c=parts(r);return [c.publisher,c.header,c.volume,c.stage,c.year].join('|')}
-  function looseKey(r){const c=parts(r);return [c.publisher,c.header,c.volume,c.stage].join('|')}
+  // Keep the original issue lookup key for data matching. Navigation ignores story arcs.
+  const edition=r=>window.MCSubjects?.edition(r)??r;
+  function groupKey(r){return fullKey({...edition(r),stage:''})}
+  function looseKey(r){const c=parts(edition(r));return [c.publisher,c.header,c.volume,''].join('|')}
   function issueKey(r){
     let v=String(r?.issueNr??r?.issue??'').trim();
     if(typeof mcSEIssue==='function')v=mcSEIssue(v);
@@ -62,7 +65,7 @@
         let data=[];try{data=await mcSEFetchJSON(path)}catch(e){console.warn('v50 master chunk',path,e);continue}
         if(!Array.isArray(data))continue;
         for(const r of data){
-          const k=fullKey(r),lk=looseKey(r);
+          const k=groupKey(r),lk=looseKey(r);
           if(!full.has(k))full.set(k,{sample:r,count:0,issues:new Set()});
           const e=full.get(k);e.count++;e.issues.add(issueKey(r));
           if(!loose.has(lk))loose.set(lk,new Set());loose.get(lk).add(k);
@@ -85,8 +88,8 @@
     if(c.publisher==='novaro'&&batmanHeader&&eligibleYear&&!distinctEdition){
       return [c.publisher,'batman','','','1954'].join('|');
     }
-    const k=fullKey(r);if(st.full.has(k))return k;
-    const originalParts=collectionParts(r||{});
+    const k=groupKey(r);if(st.full.has(k))return k;
+    const originalParts=collectionParts(edition(r)||{});
     if(!String(originalParts.year||'').trim()){
       const set=st.loose.get(looseKey(r));
       if(set&&set.size===1)return [...set][0];
@@ -112,12 +115,15 @@
     }).filter(([,x])=>(!q||norm(clabel(x.sample)).includes(q))&&(!p||x.sample.publisher===p))
       .sort((a,b)=>clabel(a[1].sample).localeCompare(clabel(b[1].sample),'es',{numeric:true}));
     const per=60,pages=Math.max(1,Math.ceil(a.length/per));page=Math.min(page,pages);const slice=a.slice((page-1)*per,page*per),body=document.querySelector('#seriesbody');if(!body)return;
-    body.innerHTML=`<div class="series-grid visual">${slice.map(([k,x])=>{const pct=x.total?Math.round(100*Math.min(x.have,x.total)/x.total):0,s=x.cover||x.sample,dup=x.duplicates?`<div class="muted small">${x.duplicates} registro${x.duplicates===1?'':'s'} duplicado${x.duplicates===1?'':'s'} detectado${x.duplicates===1?'':'s'}</div>`:'';return `<article class="series-card visual" onclick="openSeries('${encodeURIComponent(k)}')"><div class="series-cover">${img(s,'cover seriescover')}</div><div class="series-content"><div class="comic-kicker">${esc(x.sample.publisher||'Sin editorial')}</div><div class="series-title">${esc(x.sample.catalogHeader||x.sample.series)}</div><div class="master-meta">${esc([x.sample.volume&&('Vol. '+x.sample.volume),x.sample.stage,x.sample.startYear].filter(Boolean).join(' · ')||'Edición sin identificar')}</div><div class="progress"><span style="width:${Math.min(100,pct)}%"></span></div><div class="series-stats"><b>${x.have}</b> en colección · <b>${x.wish}</b> wishlist · <b>${x.total}</b> total</div><div class="series-percent">${pct}%</div>${dup}</div></article>`}).join('')||'<div class="empty">Sin resultados.</div>'}</div><div class="pager"><span>${a.length.toLocaleString('es-ES')} colecciones · Página ${page}/${pages}</span><span><button class="btn sm" ${page<=1?'disabled':''} onclick="page--;renderSeries()">Anterior</button> <button class="btn sm" ${page>=pages?'disabled':''} onclick="page++;renderSeries()">Siguiente</button></span></div>`;
+    body.innerHTML=`<div class="series-grid visual">${slice.map(([k,x])=>{const pct=x.total?Math.round(100*Math.min(x.have,x.total)/x.total):0,s=x.cover||x.sample,dup=x.duplicates?`<div class="muted small">${x.duplicates} registro${x.duplicates===1?'':'s'} duplicado${x.duplicates===1?'':'s'} detectado${x.duplicates===1?'':'s'}</div>`:'';return `<article class="series-card visual" onclick="openSeries('${encodeURIComponent(k)}')"><div class="series-cover">${img(s,'cover seriescover')}</div><div class="series-content"><div class="comic-kicker">${esc(x.sample.publisher||'Sin editorial')}</div><div class="series-title">${esc(x.sample.catalogHeader||x.sample.series)}</div><div class="master-meta">${esc([x.sample.volume&&('Vol. '+x.sample.volume),x.sample.startYear].filter(Boolean).join(' · ')||'Edición sin identificar')}</div><div class="progress"><span style="width:${Math.min(100,pct)}%"></span></div><div class="series-stats"><b>${x.have}</b> en colección · <b>${x.wish}</b> wishlist · <b>${x.total}</b> total</div><div class="series-percent">${pct}%</div>${dup}</div></article>`}).join('')||'<div class="empty">Sin resultados.</div>'}</div><div class="pager"><span>${a.length.toLocaleString('es-ES')} colecciones · Página ${page}/${pages}</span><span><button class="btn sm" ${page<=1?'disabled':''} onclick="page--;renderSeries()">Anterior</button> <button class="btn sm" ${page>=pages?'disabled':''} onclick="page++;renderSeries()">Siguiente</button></span></div>`;
     const sq=document.querySelector('#sq'),sp=document.querySelector('#spub');if(sq)sq.oninput=()=>{page=1;renderSeries()};if(sp)sp.onchange=()=>{page=1;renderSeries()};
   }
 
   async function v50OpenSeries(encoded){
-    const k=decodeURIComponent(encoded),all=await allStore('comics'),st=await currentStatic(all),r=all.filter(x=>resolvedKey(x,st)===k).sort((a,b)=>num(a.issueNr)-num(b.issueNr)),ms=st.full.get(k)?.sample,sample=ms||r[0];
+    const raw=decodeURIComponent(encoded),all=await allStore('comics'),st=await currentStatic(all);
+    const origin=all.find(x=>fullKey(x)===raw||groupKey(x)===raw);
+    const k=origin?resolvedKey(origin,st):raw;
+    const r=all.filter(x=>resolvedKey(x,st)===k).sort((a,b)=>num(a.issueNr)-num(b.issueNr)),ms=st.full.get(k)?.sample,sample=(ms||r[0])&&edition(ms||r[0]);
     const modal=document.querySelector('#modal');if(!modal)return;
     modal.innerHTML=`<div class="modalbox"><div class="modalhead"><div><b>${esc(sample?clabel(sample):'Colección')}</b><div class="muted small">${new Set(r.filter(x=>x.status==='In Collection').map(issueKey)).size} números en colección · ${new Set(r.filter(x=>x.status==='On Wish List').map(issueKey)).size} wishlist · ${r.length} registros</div></div><button class="btn" onclick="closeModal()">Cerrar</button></div><div class="modalbody"><div class="issue-grid">${r.map(x=>`<article class="issue-card" onclick="editComic('${esc(x.id)}')">${img(x,'cover issuecover')}<div class="issue-body"><div class="issue-no">#${esc(x.issueNr||x.issue||'—')}</div><div class="issue-title">${esc(x.title||x.subtitle||'Sin título')}</div><div>${statusPill(x.status)}</div></div></article>`).join('')}</div></div></div>`;modal.classList.remove('hidden');
   }

@@ -33,3 +33,21 @@ test('Desglose del volumen 1, con alias, fichas incompletas y arcos',async()=>{
  assert.ok(!html.includes('Atlantis Ataca'));
  assert.equal(JSON.stringify(rows),before);
 });
+test('La vista final de Colecciones y su modal incluyen el 86 en el volumen completo',async()=>{
+ const rows=Array.from({length:134},(_,i)=>({...a,id:String(i+1),issueNr:String(i+1),stage:i===85?a.stage:'',status:i<51?'In Collection':'On Wish List',startYear:i<29?'1983':'',...i>=87?{catalogHeader:'Los 4 Fantásticos Vol I',volume:''}:{}}));
+ const c=setup(rows),body={},modal={classList:{remove(){}}};
+ Object.assign(c,{page:1,filters:{},img:()=>'',statusPill:String,renderSeries(){},openSeries(){},mcSEMasterIndex:async()=>({}),mcSEPublisherMeta:()=>[{chunks:['sample']}],mcSEFetchJSON:async()=>[rows[85]]});
+ c.document.querySelector=s=>s==='#modal'?modal:s==='#seriesbody'?body:null;
+ for(const f of ['app38','app39'])vm.runInNewContext(read(f),c);
+ for(const filters of [{},{stage:'Atlantis Ataca'},{q:'Los 4 Fantásticos vol 1'},{catalogHeader:a.catalogHeader,volume:'1',startYear:'1983'}]){
+  c.filters=filters;
+  await c.renderSeries();
+  assert.equal(body.innerHTML.match(/<article/g)?.length,1);
+  assert.match(body.innerHTML,/<b>134<\/b> números registrados/);
+  assert.doesNotMatch(body.innerHTML,/Atlantis/);
+  await c.openSeries(body.innerHTML.match(/openSeries\('([^']+)'/)[1]);
+  assert.match(modal.innerHTML,/51 números en colección · 83 wishlist · 134 registros/);
+  assert.equal(modal.innerHTML.match(/>#86</g)?.length,1);
+ }
+ assert.equal(rows[85].stage,'Atlantis Ataca');
+});
