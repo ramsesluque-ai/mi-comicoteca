@@ -123,7 +123,7 @@ async function lookupCover(r){
    const dirs=publisherDirectory.map(p=>'<a href="'+sanitize(urlSafe(p.site))+'" target="_blank" rel="noopener noreferrer">'+sanitize(p.publisher)+'</a>').join('');
    return '<div class="top"><div><h1>Novedades</h1><div class="sub">Novedades editoriales de '+sanitize(monthLabel(months[1]))+' y '+sanitize(monthLabel(months[0]))+'. La ventana avanza automáticamente cada mes.</div></div></div>'+
    '<div class="mc-novedades-panel"><div class="mc-novedades-intro"><div><b>Últimos dos meses</b><p>Selección documentada de las principales editoriales españolas. Las portadas se consultan individualmente desde la ficha oficial de la editorial al visualizar las novedades. Si no están disponibles, puedes abrir la fuente.</p></div><span id="mcNovedadesCount">'+records.length+' novedades verificadas</span></div>'+
-   (error?'<div class="notice">No se ha podido cargar la sección: '+sanitize(error)+'. <button class="btn sm" type="button" onclick="mcNovedadesReload()">Reintentar</button></div>':'')+
+   (error?'<div class="notice">No se ha podido cargar la sección. <button class="btn sm" type="button" onclick="mcNovedadesReload()">Reintentar</button></div>':'')+
    '<div class="mc-novedades-filters"><label>Editorial<select id="mcNovedadesPublisher"><option value="">Todas las editoriales</option>'+options+'</select></label>'+
    '<label>Mes<select id="mcNovedadesMonth"><option value="">Los dos meses</option>'+monthOpts+'</select></label>'+
    '<label>Buscar<input id="mcNovedadesSearch" type="search" value="'+sanitize(ui.q)+'" placeholder="Cabecera, número o autor"></label></div>'+

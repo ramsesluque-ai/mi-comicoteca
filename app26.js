@@ -18,8 +18,7 @@
   }
 
   function syncNotice(){
-    const v=remoteInfo?.revision?` · versión ${remoteInfo.revision}`:'';
-    return `<div class="notice oknotice" data-remote-sync-notice><b>Copia central cifrada detectada${v}.</b><div class="small muted" style="margin-top:5px">Este navegador todavía no ha descargado tu comicoteca. No importes ningún fichero: introduce tu clave de cifrado y pulsa <b>↓ Cargar última versión</b>. La credencial GitHub no es necesaria para cargar; solo para guardar cambios.</div></div>`;
+    return '<div class="notice oknotice" data-remote-sync-notice><b>Hay una copia disponible.</b> Recupera tu colección antes de importar otras fichas.</div>';
   }
 
   const baseDashboard=window.dashboard;

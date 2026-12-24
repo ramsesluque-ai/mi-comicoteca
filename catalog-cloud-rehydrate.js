@@ -268,10 +268,10 @@
    Promise.resolve().then(()=>safeBackgroundRefresh({database,dbName,uid,cfg,fetcher,verify,hasher}));
    return {state:'local',count,cloudCheckPending:true};
   }
-  onState('Comprobando tu colección','La copia local está vacía. Buscando tus fichas en Supabase antes de mostrar el catálogo…');
+  onState('Comprobando tu colección','Buscando tus fichas…');
   let result;
   try{
-   result=await scanCloud({uid,cfg,fetcher,verify,progress:n=>onState('Recuperando tu catálogo','Consultando Supabase de forma segura: '+n.toLocaleString('es-ES')+' fichas verificadas…')});
+   result=await scanCloud({uid,cfg,fetcher,verify,progress:n=>onState('Recuperando tu catálogo',''+n.toLocaleString('es-ES')+' fichas verificadas…')});
    // A known, nonempty cloud catalog must never be shown as blank on failure.
    let remembered=0;
    try{remembered=Number(localStorage.getItem('mc-catalog-cloud-seen-'+uid)||0)}catch(_){}
@@ -302,7 +302,7 @@
    document.getElementById('mc-catalog-startup-status')?.remove();
    return {state:'restored',count:after,sha256:snapshot.sha,bytes:snapshot.bytes,coversRestored:false};
   }catch(e){
-   onState('No podemos mostrar tu colección','No se ha presentado una colección vacía ni se ha modificado Supabase. '+String(e.message||e),true);
+   onState('No podemos mostrar tu colección','Comprueba tu conexión y vuelve a intentarlo. Si el problema continúa, inicia sesión de nuevo.',true);
    throw e;
   }
  }

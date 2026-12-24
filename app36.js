@@ -25,7 +25,7 @@
       toast('Portada borrada; la ficha conserva todos sus datos');
       await baseEdit(id);
       await inject(id);
-    }catch(e){console.error(e);toast('No se pudo borrar la portada: '+(e?.message||e))}
+    }catch(e){console.error(e);toast('No se pudo borrar la portada. Vuelve a intentarlo.')}
     finally{busy(false)}
   };
 

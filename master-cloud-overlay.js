@@ -135,7 +135,7 @@
     issueNumber:comic.issueNr||comic.issue,title:title.trim(),
     targetComicId:comic.masterComicId||(String(comic.id||'').startsWith('cloud-master-')?String(comic.id).slice(13):undefined)});
    window.toast?.('Corrección recibida. Pendiente de revisión.');
-  }catch(error){window.toast?.('No se pudo enviar la corrección: '+error.message)}
+  }catch(error){window.toast?.('No se pudo enviar la corrección. Vuelve a intentarlo.')}
   finally{button.disabled=false}
  });
  window.mcMasterCloudInvalidate=()=>cache.clear();

@@ -48,7 +48,7 @@
     const originalBackupView = window.backupView;
     window.backupView = async function(...args) {
       const html = await originalBackupView.apply(this, args);
-      return html + '<div class="card" style="margin-top:16px"><h3>Portadas privadas en la nube (opcional)</h3><p class="muted">Copia únicamente las portadas guardadas en este dispositivo a tu espacio privado de Supabase. No traslada fichas ni modifica el catálogo; conserva los originales locales. Requiere iniciar sesión y comprobar los permisos antes de utilizarlo.</p><button type="button" class="btn" onclick="window.CloudMigration?.show()">Copiar portadas privadas</button></div>';
+      return html + '<div class="card" style="margin-top:16px"><h3>Copia de portadas</h3><p class="muted">Guarda las portadas de este dispositivo en tu cuenta. Se conservarán los originales.</p><button type="button" class="btn" onclick="window.CloudMigration?.show()">Copiar portadas</button></div>';
     };
   }
 

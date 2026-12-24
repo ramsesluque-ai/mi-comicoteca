@@ -20,30 +20,16 @@
     };
   }
 
-  const fmtBytes=n=>{n=Number(n||0);if(!n)return'0 MB';return(n/1024/1024).toLocaleString('es-ES',{maximumFractionDigits:1})+' MB'};
-
-  async function enhanceCoverToolbar(){
-    const toolbar=document.querySelector('#mcCoverControls #mcSearchDetails');
-    if(!toolbar||toolbar.querySelector('[data-cover-local-info]'))return;
-    const info=await (window.CoverVault.storageInfo?.()||{});
-    const local=document.createElement('span');local.className='small muted';local.dataset.coverLocalInfo='1';
-    local.textContent=`Almacenamiento local: ${fmtBytes(info.usage)}${info.persisted?' · persistente':' · navegador'}`;
-    toolbar.appendChild(local);
-  }
-
-  const baseRender=window.renderCovers;
-  if(typeof baseRender==='function')window.renderCovers=async function(...args){const r=await baseRender(...args);await enhanceCoverToolbar();return r};
-
   window.mcSyncPendingCovers=async function(){
     if(!window.CoverVault.hasSyncCredentials()){
-      toast('Para sincronizar las portadas a otros dispositivos, carga la clave y la credencial en Sincronizar. Las portadas locales no se pierden.');
+      toast('No se pueden actualizar las portadas ahora. Vuelve a intentarlo más tarde.');
       window.CloudSync?.show?.();return;
     }
     const btn=document.querySelector('[data-cover-sync-pending]');if(btn)btn.disabled=true;
     try{
       const r=await window.CoverVault.syncPending(30,p=>{if(btn)btn.textContent=`Sincronizando ${p.done+p.errors}/${p.total} · errores ${p.errors}`});
       toast(`Sincronización de portadas: ${r.done} guardadas${r.errors?` · ${r.errors} incidencias`:''}${r.remaining?` · ${r.remaining} pendientes`:''}`);
-    }catch(e){toast(e.message||String(e))}
+    }catch(e){toast('No se han podido actualizar las portadas.')}
     finally{try{await window.renderCovers?.()}catch{}}
   };
 

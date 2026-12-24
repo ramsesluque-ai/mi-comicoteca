@@ -70,7 +70,7 @@ async function mcQuickSearchSeriesIssue(id,encoded,ev){
     if(wanted)mcSeriesQuickCandidates=mcSeriesQuickCandidates.filter(c=>c.data?._exactCode||(typeof mcIssueExact==='function'?mcIssueExact(wanted,c.data?.issueNr):String(c.data?.issueNr||'')===wanted));
     if(typeof mcCandidateScore==='function')mcSeriesQuickCandidates.sort((a,b)=>mcCandidateScore(b,x,code)-mcCandidateScore(a,x,code));
     mcRenderSeriesQuick(x);
-  }catch(e){mcSeriesQuickPanel(`<div class="notice">No se pudo completar la búsqueda: ${esc(e.message||e)}</div><div class="result-actions" style="margin-top:12px"><button class="btn" onclick="mcCancelSeriesQuick()">Cancelar</button></div>`)}
+  }catch(e){mcSeriesQuickPanel(`<div class="notice">No se pudo completar la búsqueda. Vuelve a intentarlo.</div><div class="result-actions" style="margin-top:12px"><button class="btn" onclick="mcCancelSeriesQuick()">Cancelar</button></div>`)}
 }
 
 function mcSelectSeriesQuick(i){mcSeriesQuickSelected=i;document.querySelectorAll('#mcSeriesQuickPanel .unified-result').forEach((el,n)=>el.classList.toggle('selected',n===i));document.querySelectorAll('#mcSeriesQuickPanel input[name="mcSeriesQuickPick"]').forEach((el,n)=>el.checked=n===i)}

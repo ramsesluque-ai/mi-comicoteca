@@ -19,7 +19,11 @@ const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
 const norm=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const num=v=>{const n=parseFloat(String(v??'').replace(',','.'));return Number.isFinite(n)?n:0}; const money=v=>new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(num(v));
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.remove('hidden');setTimeout(()=>e.classList.add('hidden'),2200)}
+function toast(t){
+ if(/(?:\b(?:Supabase|IndexedDB|CacheStorage|CoverVault|PostgREST|SQLSTATE|bad_jwt|TypeError|ReferenceError|AbortError|DOMException|QuotaExceededError|HTTP\s*\d{3})\b|failed to fetch|networkerror|access_token|exceed_\w+_quota|unexpected token|cannot read properties)/i.test(String(t))){
+   t='No se pudo completar la operación. Vuelve a intentarlo.';
+ }
+ const e=$('#toast');e.textContent=t;e.classList.remove('hidden');setTimeout(()=>e.classList.add('hidden'),2200)}
 function busy(v,t='Procesando…'){$('#loadingText').textContent=t;$('#loading').classList.toggle('hidden',!v)}
 function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open(DBN,DBV);r.onupgradeneeded=()=>{const d=r.result;for(const n of ['comics','purchases','master','settings','sync_outbox','sync_baseline'])if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:n==='settings'?'key':'id'})};r.onsuccess=()=>{db=r.result;db.onversionchange=()=>{db.close();console.warn('MI COMICTECA: cierra otras pestañas y recarga para actualizar el almacenamiento');};res(db)};r.onblocked=()=>console.warn('MI COMICTECA: actualización de la base local bloqueada por otra pestaña');r.onerror=()=>rej(r.error)})}
 function allStore(name){return new Promise((res,rej)=>{const r=db.transaction(name).objectStore(name).getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>rej(r.error)})}

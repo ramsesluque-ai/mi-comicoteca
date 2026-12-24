@@ -118,7 +118,7 @@
         await renderCat(wish);
         toast(changed+' cómic(s) actualizados');
       }catch(err){
-        host.querySelector('#mc-bulk-error').textContent='No se pudieron completar todos los cambios. '+String(err?.message||err);
+        host.querySelector('#mc-bulk-error').textContent='No se pudieron completar todos los cambios. Revisa la selección y vuelve a intentarlo.';
         confirmButton.disabled=false;
       }
     };

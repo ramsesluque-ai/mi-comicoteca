@@ -133,7 +133,7 @@ mcSearchFichaAll=async function(){
     if(wanted)mcUnifiedCandidates=mcUnifiedCandidates.filter(c=>c.data?._exactCode||mcIssueExact(wanted,c.data?.issueNr));
     mcUnifiedCandidates.sort((a,b)=>{const aa=a.data?._country==='es'?1000:0,bb=b.data?._country==='es'?1000:0;return bb-aa+mcCandidateScore(b,x,code)-mcCandidateScore(a,x,code)});
     mcRenderUnifiedResults();
-  }catch(e){mcShowSearch('Buscar datos y portada',`<div class="notice">No se pudo completar la búsqueda: ${esc(e.message||e)}</div>`)}
+  }catch(e){mcShowSearch('Buscar datos y portada',`<div class="notice">No se pudo completar la búsqueda. Vuelve a intentarlo.</div>`)}
 };
 
 mcQuickSearchSeriesIssue=async function(id,encoded,ev){
@@ -147,5 +147,5 @@ mcQuickSearchSeriesIssue=async function(id,encoded,ev){
     if(wanted)mcSeriesQuickCandidates=mcSeriesQuickCandidates.filter(c=>c.data?._exactCode||mcIssueExact(wanted,c.data?.issueNr));
     mcSeriesQuickCandidates.sort((a,b)=>{const aa=a.data?._country==='es'?1000:0,bb=b.data?._country==='es'?1000:0;return bb-aa+mcCandidateScore(b,x,code)-mcCandidateScore(a,x,code)});
     mcRenderSeriesQuick(x);
-  }catch(e){mcSeriesQuickPanel(`<div class="notice">No se pudo completar la búsqueda: ${esc(e.message||e)}</div><div class="result-actions" style="margin-top:12px"><button class="btn" onclick="mcCancelSeriesQuick()">Cancelar</button></div>`)}
+  }catch(e){mcSeriesQuickPanel(`<div class="notice">No se pudo completar la búsqueda. Vuelve a intentarlo.</div><div class="result-actions" style="margin-top:12px"><button class="btn" onclick="mcCancelSeriesQuick()">Cancelar</button></div>`)}
 };

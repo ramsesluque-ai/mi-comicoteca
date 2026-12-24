@@ -24,12 +24,11 @@
   const old=document.getElementById('mc-storage-account-warning');if(old)old.remove();
   const el=document.createElement('aside');el.id='mc-storage-account-warning';el.setAttribute('role','alert');
   el.style.cssText='position:fixed;z-index:2147483640;top:8px;left:50%;transform:translateX(-50%);width:min(620px,calc(100vw - 24px));background:#422b13;color:#fff;border:2px solid #ffc66c;border-radius:10px;padding:12px 16px;font:14px/1.5 system-ui;box-shadow:0 5px 25px #0008';
-  const title=document.createElement('strong');title.textContent='Atención: la colección puede estar oculta, no borrada.';
+  const title=document.createElement('strong');title.textContent='Comprueba tu cuenta';
   const message=document.createElement('p');message.style.margin='6px 0';
-  message.textContent=!uid?'No se detecta una sesión de usuario. La aplicación ha seleccionado el almacenamiento de invitado. Entra en tu cuenta antes de importar o sincronizar.':ownerNeedsRecovery?'Tu colección local aparece vacía. Esto NO significa que tus fichas se hayan borrado de Supabase. Abre la recuperación segura: primero permite descargar respaldo y luego añadir solamente las fichas que falten.':count===0&&other.length?'La base de esta sesión aparece vacía y el navegador conserva otra base de usuario. No se ha eliminado ninguna ficha por esta comprobación. Verifica la cuenta antes de restaurar.':'La base local no coincide con la cuenta esperada. Comprueba tu sesión.';
-  const details=document.createElement('small');details.textContent='Base seleccionada: '+current+' · Fichas visibles: '+(count===null?'sin verificar':count)+'. Diagnóstico solo lectura.';
+  message.textContent=!uid?'Inicia sesión para ver tu colección.':ownerNeedsRecovery?'No se muestran tus fichas. Guarda una copia antes de intentar recuperarlas.':'Comprueba que has iniciado sesión con la cuenta correcta antes de recuperar tu colección.';
   const close=document.createElement('button');close.textContent='Cerrar aviso';close.style.cssText='display:block;margin-top:8px;padding:5px 10px';close.onclick=()=>el.remove();
-  el.append(title,message,details);
+  el.append(title,message);
   if(ownerNeedsRecovery){
    const link=document.createElement('a');
    link.href=location.pathname+'?recuperar=coleccion';

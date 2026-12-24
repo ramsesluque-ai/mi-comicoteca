@@ -60,7 +60,7 @@
       last={checked:batch.length,replaced,removed,preserved:p.preserved,errors,remaining:Math.max(0,p.targets.length-batch.length)};
       if(last.remaining>0){schedule(500)}else{
         localStorage.setItem(FLAG,'1');
-        if(typeof toast==='function'&&(replaced||removed))toast(`Portadas revisadas: ${replaced} corregida${replaced===1?'':'s'} · ${removed} retirada${removed===1?'':'s'}`);
+
         setTimeout(()=>window.mcAutoImportMasterCovers?.schedule?.(0),400);
       }
       return last;

@@ -10,7 +10,7 @@
        if(!name)throw Error('El ZIP no contiene una copia JSON');
        const virtual=new File([files[name]],name,{type:'application/json'});
        await importFile(virtual,'comics');
-     }catch(e){console.error(e);toast('Error: '+(e.message||e));}
+     }catch(e){console.error(e);toast('No se pudo completar la operación. Vuelve a intentarlo.');}
      finally{busy(false)}
    }else await importFile(file,'comics');
    CloudSync.show();

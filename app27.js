@@ -209,13 +209,13 @@
       MCSearch.ficha=[...enriched].sort((a,b)=>rank(b)-rank(a));
       const choose=enriched.length>1||enriched.some(c=>c.source?.includes('verificar edición')&&!mcSameBook(x,c.data));
       MCSearch.selectedFicha=choose?-1:0;
-      let warning=errors.length?'<p class="small muted" role="status">No se pudo consultar '+mcSourceNotice(errors)+'.</p>':'';
+      let warning=errors.length?'<p role="status">Puede que falten resultados. Vuelve a intentarlo más tarde.</p>':'';
       if(errors.length&&enriched.length<=1&&!enriched.some(c=>c.data?.coverUrl)&&window.AutoCover?.queueOne){
         try{
           const msg=await window.AutoCover.queueOne(x);
           if(!active())return;
-          if(msg)warning+='<p role="status">'+esc(msg)+'</p>';
-        }catch{warning+='<p>Servidor sin confirmar.</p>'}
+          if(msg)warning='<p role="status">'+esc(msg)+'</p>';
+        }catch{warning='<p>No se pudo completar la búsqueda. Vuelve a intentarlo.</p>'}
       }
       const hint=choose?'<p class="small" style="margin:0 0 6px">Selecciona tu edición y comprueba el año y el ISBN antes de aceptar.</p>':'';
       if(!MCSearch.ficha.length){
@@ -223,7 +223,7 @@
         return mcShowSearch('Resultados: datos y portada',warning+mcSEEmpty(x)+`<div class="notice" style="margin-top:12px"><span class="muted">${esc(ext)}</span></div><div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button></div>`);
       }
       mcShowSearch('Resultados: datos y portada',hint+mcSERenderCards(MCSearch.ficha,MCSearch.selectedFicha,'mcSESelectFicha')+warning+`<div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button><button class="btn primary" onclick="mcAcceptUnified()">Aceptar</button></div>`);
-    }catch(e){if(!active())return;console.error(e);mcShowSearch('Resultados',`<div class="notice"><b>No se pudo completar la búsqueda.</b><br>${esc(e.message||e)}</div><div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button></div>`)}
+    }catch(e){if(!active())return;console.error(e);mcShowSearch('Resultados',`<div class="notice"><b>No se pudo completar la búsqueda.</b></div><div class="result-actions"><button class="btn" onclick="mcCancelUnified()">Cancelar</button></div>`)}
   };
   window.mcSearchFichaData=window.mcSearchFichaAll;window.mcSearchFichaCover=window.mcSearchFichaAll;window.mcCompleteByCode=async function(){await window.mcSearchFichaAll()};
 })();

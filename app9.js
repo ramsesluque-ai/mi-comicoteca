@@ -49,7 +49,7 @@ async function mcSearchFichaAll(){
       }catch{}
     }
     mcRenderUnifiedResults();
-  }catch(e){mcShowSearch('Buscar datos y portada',`<div class="notice">No se pudo completar la búsqueda: ${esc(e.message||e)}</div>`)}
+  }catch(e){mcShowSearch('Buscar datos y portada',`<div class="notice">No se pudo completar la búsqueda. Vuelve a intentarlo.</div>`)}
 }
 function mcRenderUnifiedResults(){
   const html=mcUnifiedCandidates.length?`<div class="ficha-result-grid unified-results">${mcUnifiedCandidates.map((c,i)=>{const d=c.data;return `<article class="ficha-result unified-result">${d.coverUrl?`<img src="${esc(d.coverUrl)}" referrerpolicy="no-referrer" loading="lazy">`:'<div class="result-no-cover">Sin portada</div>'}<div><span class="source-pill">${esc(c.source)}</span><b>${esc(d.title||d.series||'Resultado')}</b><div class="small muted">${esc([d.publisher,d.series,d.publicationDate,d.isbn&&('Código '+d.isbn)].filter(Boolean).join(' · '))}</div><div class="result-actions"><button class="btn sm" onclick="mcApplyUnified(${i},false)">Completar datos</button>${d.coverUrl?`<button class="btn sm primary" onclick="mcApplyUnified(${i},true)">Completar + guardar portada</button>`:''}</div></div></article>`}).join('')}</div>`:'<div class="notice">No se encontraron candidatos automáticos con la información actual.</div>';
@@ -60,7 +60,7 @@ async function mcApplyUnified(i,saveCover){
   mcSetBlank('publisher',d.publisher);mcSetBlank('catalogHeader',d.series);mcSetBlank('series',d.series);mcSetBlank('volume',d.volume);mcSetBlank('title',d.title);mcSetBlank('publicationDate',d.publicationDate);mcSetBlank('pages',d.pages);mcSetBlank('isbn',d.isbn);mcSetBlank('format',d.format);mcSetBlank('writer',d.writer);mcSetBlank('artist',d.artist);mcSetBlank('inker',d.inker);mcSetBlank('colorist',d.colorist);
   if(saveCover&&d.coverUrl){
     busy(true,'Completando ficha y guardando portada…');
-    try{const r=await mcPersistFormForCover();await CoverVault.attach(r,d.coverUrl);toast('Datos completados y portada guardada en MI COMICOTECA');await editComic(r.id)}catch(e){toast('Datos completados; no se pudo guardar la portada: '+(e.message||e))}finally{busy(false)}
+    try{const r=await mcPersistFormForCover();await CoverVault.attach(r,d.coverUrl);toast('Datos completados y portada guardada en MI COMICOTECA');await editComic(r.id)}catch(e){toast('Datos completados; no se pudo guardar la portada. Vuelve a intentarlo.')}finally{busy(false)}
   }else{toast('Datos completados sin sobrescribir campos informados')}
 }
 async function mcCompleteByCode(){

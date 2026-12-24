@@ -50,7 +50,7 @@
       }
       if(saved){
         try{window.CloudSync?.schedule?.()}catch{}
-        try{window.toast?.(`${saved} portada${saved===1?'':'s'} del Maestro incorporada${saved===1?'':'s'} al catálogo`)}catch{}
+
       }
       return {saved,checked};
     }finally{window.__mcCoverBatchRunning=prev;syncing=false}

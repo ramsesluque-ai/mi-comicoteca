@@ -49,7 +49,7 @@
       }
       last={checked:batch.length,saved,remote,errors,remaining:Math.max(0,targets.length-batch.length)};
       const visible=saved+remote;
-      if(visible&&typeof toast==='function')toast(`Maestro: ${visible} portada${visible===1?'':'s'} incorporada${visible===1?'':'s'} automáticamente a tu catálogo`);
+
       if(last.remaining>0)schedule(1200);return last;
     }catch(e){console.warn('AutoMasterCover',e);return last}
     finally{window.__mcCoverBatchRunning=prevBatch;running=false;try{if(typeof window.renderCovers==='function'&&document.querySelector('#mcCoverControls'))await window.renderCovers()}catch{}}

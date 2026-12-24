@@ -90,5 +90,5 @@ async function mcUpdateMasterSpain(){
     localStorage.setItem(MC_MASTER_LAST,new Date().toISOString());
     toast(`Maestro actualizado: ${totalAdded} altas y ${totalUpdated} revisiones`);
     await render();
-  }catch(e){console.error(e);toast(e.message||String(e));if(status)status.textContent=e.message||String(e)}finally{busy(false)}
+  }catch(e){console.error(e);const msg='No se pudo actualizar el catálogo. Vuelve a intentarlo.';toast(msg);if(status)status.textContent=msg}finally{busy(false)}
 }

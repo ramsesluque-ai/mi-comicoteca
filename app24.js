@@ -316,9 +316,9 @@
     if(!live||owner!==account()||covered(live))return '';
     if(['publisher','catalogHeader','volume','stage','startYear','issueNr','isbn','edition'].some(k=>String(row[k]??'').trim()!==String(live[k]??'').trim()))return 'Guarda primero los cambios de la ficha.';
     const ids=await enqueue([live]);
-    if(!ids.has(String(row.id)))return 'Sin confirmación del servidor. Comprueba la sincronización y la edición.';
+    if(!ids.has(String(row.id)))return 'No se pudo comprobar esta ficha. Vuelve a intentarlo.';
     await mark(live,'retry','','Servidor');
-    return 'Actualizando la portada en segundo plano.';
+    return 'Buscando portada…';
   }
   async function cancelJob(encoded){
     if(locked())return;
@@ -386,7 +386,7 @@
       const result=saved?{enriched:cached.options,errors:[]}:await lookup(x,false,active);
       if(!active()||!result)return;
       const list=result.enriched;
-      let warning=result.errors.length?'<p class="small muted">Consulta parcial · '+mcSourceNotice(result.errors)+'</p>':'';
+      let warning=result.errors.length&&result.enriched?.length?'<p class="small muted">Puede que falten resultados.</p>':'';
       if(!list.length||list.length>1||flags.has(String(x.id))){
         if(list.length||!cached?.options?.length)await mark(x,list.length?'review':result.errors.length?'error':'none','','',list);
         await renderCovers();
@@ -420,7 +420,7 @@
       if(p.box.isConnected)closeModal();
       selected.delete(String(p.x.id));await mark(p.x,r.failed?'error':'');
       window.CloudSync?.schedule?.();
-      toast(r.linked?'Enlace guardado. Copia privada de la portada pendiente.':r.failed?(r.changed?'Datos guardados. Queda pendiente la portada.':'No se pudo descargar la portada.'):r.cover?'Portada guardada y ficha revisada':r.changed?'Datos completados':'No hay campos pendientes con datos disponibles');
+      toast(r.linked?'Ficha guardada. La portada sigue pendiente.':r.failed?(r.changed?'Datos guardados. Queda pendiente la portada.':'No se pudo descargar la portada.'):r.cover?'Portada guardada y ficha revisada':r.changed?'Datos completados':'No hay campos pendientes con datos disponibles');
       await renderCovers();
     }catch(e){await mark(p.x,'error');await renderCovers();toast('No se pudo guardar. Vuelve a buscar la edición.')}
     finally{p.saving=false;if(p.box.isConnected)p.box.querySelector('button').disabled=false}

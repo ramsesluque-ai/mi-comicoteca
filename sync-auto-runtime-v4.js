@@ -392,7 +392,7 @@
   const apply=doc.createElement('button');
   apply.textContent='Aplicar la retirada de la portada';apply.hidden=true;
   const backup=doc.createElement('button');
-  backup.textContent='Descargar historial de la serie (JSON)';backup.hidden=true;
+  backup.textContent='Descargar historial de la serie';backup.hidden=true;
   dialog.append(heading,report,apply,retry,backup,close);doc.body.append(dialog);
   close.onclick=()=>dialog.close();
   dialog.onclose=()=>dialog.remove();
@@ -426,24 +426,13 @@
      return await check();
     }
     apply.hidden=!canApply;
-    const plan=engine.decidePull({local,remote,baseline,pending});
-    const label=row=>!row?'ficha ausente':row.coverKey?'con referencia privada':row.coverUrl?'con enlace externo, sin copia privada':'sin portada';
-    report.textContent=['En este navegador: '+label(local),'En la nube: '+label(remote?.record),
-     'Versión previamente confirmada: '+(baseline?.version||'ninguna'),
-     'Cambio local pendiente: '+(pending?(entry.coverOnly&&remote&&!remote.deleted&&baseline?.version===remote.version?'solo queda la portada, datos confirmados':'sí'):'no'),'Decisión de descarga: '+(plan.reason||plan.action),
-     'Último error de sincronización: '+(STATE.lastError||'ninguno registrado')].join('\n');
+    report.textContent=canApply?'Esta portada se ha retirado en otro dispositivo. Puedes quitarla también aquí.':
+     pending?'La portada tiene cambios pendientes.':!local?'No se ha encontrado la ficha.':local.coverKey||local.coverUrl?'Esta ficha tiene portada.':'Esta ficha aún no tiene portada.';
     if(local&&dialog.open){
      const summary=report.textContent;
-     report.textContent=summary+'\n\nComprobando archivos de esta serie en el navegador…';
-     let scan;
-     try{scan=await inspectSeriesCache(database,uid,local)}
-     catch(e){scan='No se pudo completar la comprobación local. '+String(e.message||e)}
-     if(!sameTimerAccount(identity)||!dialog.open){dialog.close();return}
-     report.textContent=summary+'\n\n'+scan+'\n\nConsultando historial local…';
      try{
       const history=await inspectSeriesHistory(database,uid,local);
       if(!sameTimerAccount(identity)||!dialog.open){dialog.close();return}
-      report.textContent=summary+'\n\n'+scan+'\n\n'+history.report;
       backup.hidden=!history.versions.length;
       backup.onclick=()=>{
        if(!sameTimerAccount(identity)||!dialog.open){dialog.close();return}
@@ -452,9 +441,9 @@
        const a=doc.createElement('a');a.href=url;a.download='MI_COMICTECA_historial_serie.json';a.click();
        setTimeout(()=>URL.revokeObjectURL(url),30000);
       };
-     }catch(e){report.textContent=summary+'\n\n'+scan+'\n\nNo se pudo consultar el historial local.'}
+     }catch(e){report.textContent=summary+'\n\nNo se pudo consultar el historial.'}
     }
-   }catch(error){report.textContent=String(error.message||error)}
+   }catch(error){report.textContent='No se pudo comprobar la portada. Vuelve a intentarlo.'}
    finally{retry.disabled=false}
   }
   apply.onclick=()=>check(true);retry.onclick=()=>check();dialog.showModal();check();

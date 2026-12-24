@@ -23,9 +23,9 @@
         try{if(!covered(r)&&window.CoverVault?.attach&&coverUrl(c)){await mcSEAttachCover(r,c);local=true}}catch(e){console.warn('Portada remota conservada; copia local pendiente',e)}
         if(!local&&!covered(r)&&coverUrl(c))await keepRemote(r,c);
         try{window.CloudSync?.schedule?.()}catch{}
-        toast(covered(r)||!coverUrl(c)?'Datos guardados sin cambiar la portada':local?'Guardado en este dispositivo. Pendiente de sincronización.':'Ficha guardada en este dispositivo. Copia de portada pendiente.');
+        toast(covered(r)||!coverUrl(c)?'Datos guardados sin cambiar la portada':local?'Ficha guardada.':'Ficha guardada. La portada sigue pendiente.');
         await editComic(r.id);
-      }catch(e){console.error(e);toast('No se pudo completar la ficha: '+(e?.message||e))}
+      }catch(e){console.error(e);toast('No se pudo completar la ficha. Vuelve a intentarlo.')}
       finally{busy(false)}
     };
   }
@@ -42,7 +42,7 @@
       if(!local&&!covered(x)&&coverUrl(c))await keepRemote(y,c);
       const enc=MCSearch?.quickEncoded||mcSeriesReturnEncoded,scroll=MCSearch?.quickScroll||mcSeriesScrollTop;
       try{mcCancelSeriesQuick()}catch{}
-      toast(!coverUrl(c)||covered(x)||local?'Guardado en este dispositivo. Pendiente de sincronización.':'Ficha guardada en este dispositivo. Copia de portada pendiente.');
+      toast(!coverUrl(c)||covered(x)||local?'Ficha guardada.':'Ficha guardada. La portada sigue pendiente.');
       await openSeries(enc);const b=$('#modal .modalbody');if(b)b.scrollTop=scroll;
     };
   }

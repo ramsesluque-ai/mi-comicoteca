@@ -67,7 +67,7 @@ async function importFile(file,target='comics'){
   const modal=document.getElementById('modal');
   modal.innerHTML=`<div class="modalbox"><div class="modalhead"><div><b>Vista previa de importación</b><div class="muted small">${esc(file.name)}</div></div><button class="btn" onclick="closeModal()">Cerrar</button></div><div class="modalbody"><p><b>${raw.length.toLocaleString('es-ES')}</b> filas leídas · <b>${unique.length.toLocaleString('es-ES')}</b> nuevas · <b>${duplicates.length.toLocaleString('es-ES')}</b> duplicadas · <b>${ambiguous.length}</b> ambiguas sin edición completa · <b>${rejected}</b> sin editorial/cabecera.</p><p class="muted">Solo se añadirán registros nuevos. No se borrarán ni sobrescribirán fichas existentes. Los duplicados se omiten. Las coincidencias ambiguas con volumen/etapa/año incompletos quedan bloqueadas para revisión; no se asigna una edición automáticamente.</p><div style="max-height:260px;overflow:auto"><table><thead><tr><th>Editorial</th><th>Cabecera</th><th>Número</th><th>Estado</th></tr></thead><tbody>${unique.slice(0,30).map(x=>`<tr><td>${esc(x.publisher)}</td><td>${esc(x.catalogHeader)}</td><td>${esc(x.issueNr)}</td><td>${esc(x.status)}</td></tr>`).join('')}</tbody></table></div>${ambiguous.length?`<p class="muted"><b>${ambiguous.length} filas bloqueadas por posible coincidencia con otra edición:</b> ${ambiguous.slice(0,12).map(x=>esc((x.publisher||'')+' · '+(x.catalogHeader||x.series||'')+' #'+(x.issueNr||x.issue||''))).join('; ')}. Completa volumen, etapa y año en el archivo para diferenciarlas antes de reimportar.</p>`:''}<div class="actions" style="margin-top:18px"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" onclick="mcImportConfirm()">Importar ${unique.length.toLocaleString('es-ES')} nuevos</button></div></div></div>`;
   modal.classList.remove('hidden');
- }catch(e){console.error(e);mcImportStatus('Error de importación: '+(e.message||e),true);toast('Error de importación: '+(e.message||e))}finally{busy(false)}
+ }catch(e){console.error(e);mcImportStatus('No se pudo importar el archivo. Revisa el formato e inténtalo de nuevo.',true);toast('No se pudo importar el archivo. Revisa el formato e inténtalo de nuevo.')}finally{busy(false)}
 }
 async function mcImportConfirm(){
  const pending=mcImportPending;if(!pending)return;
@@ -75,7 +75,7 @@ async function mcImportConfirm(){
  if(!pending.unique.length){closeModal();toast('No hay registros nuevos');return}
  busy(true,'Importando fichas…');
  try{await bulkPut(pending.target,pending.unique.map(x=>({...x,id:uuid(pending.target==='master'?'m':'c')})));closeModal();toast('Importados '+pending.unique.length.toLocaleString('es-ES')+' cómics nuevos');await render();mcImportStatus('Importación completada: '+pending.unique.length+' registros guardados.')}
- catch(e){console.error(e);mcImportStatus('Error al guardar: '+(e.message||e),true);toast('Error al guardar: '+(e.message||e))}
+ catch(e){console.error(e);mcImportStatus('No se pudieron guardar los cambios. Vuelve a intentarlo.',true);toast('No se pudieron guardar los cambios. Vuelve a intentarlo.')}
  finally{busy(false)}
 }
 async function mcResetImportTest(){
@@ -126,7 +126,7 @@ async function backupView(){
   <div class="mc-data-more-body">
    <div><h3>Importar fichas al Maestro</h3><p class="muted">Incorpora fichas de referencia desde un archivo.</p><label class="btn">Seleccionar archivo<input class="hidden" type="file" accept=".json,.csv,.xlsx" onchange="importFile(this.files[0],'master');this.value='' "></label></div>
    <div><h3>Administrar datos locales</h3><p class="muted">${m.length.toLocaleString('es-ES')} fichas de referencia · ${p.length} compras.</p>
-    ${MC_IMPORT_TEST?`<button class="btn" onclick="mcResetImportTest()">Vaciar colección actual</button>`:`<button class="btn" onclick="mcExportProtectedHistory().catch(e=>toast(e.message))">Descargar respaldo e historial</button>`}
+    ${MC_IMPORT_TEST?`<button class="btn" onclick="mcResetImportTest()">Vaciar colección actual</button>`:`<button class="btn" onclick="mcExportProtectedHistory().catch(e=>toast('No se pudo descargar la copia. Vuelve a intentarlo.'))">Descargar respaldo e historial</button>`}
    </div>
   </div>
  </details>`;
@@ -145,7 +145,7 @@ function contactoView(){
    <h2>Hablemos de tu colección</h2>
    <p>¿Tienes alguna duda sobre el catálogo, las colecciones, las portadas, las importaciones o tu membresía? ¿Has encontrado un error o quieres proponer una mejora?</p>
    <p>Escríbenos indicando brevemente qué necesitas. Para incidencias de la aplicación, puedes incluir el nombre de la sección y una captura de pantalla <strong>sin información sensible</strong>.</p>
-   <div class="mc-contact-email"><span>Correo de contacto</span><strong>${esc(email)}</strong><small>El buzón está pendiente de activación en OVHcloud. Antes de enviar consultas, comprobaremos que puede recibir mensajes.</small></div>
+   <div class="mc-contact-email"><span>Correo de contacto</span><strong>${esc(email)}</strong><small>El correo de contacto aún no está disponible.</small></div>
    <div class="mc-contact-actions"><a class="btn primary" href="mailto:${email}?subject=${subject}" aria-label="Preparar correo para contactar con MI COMICTECA">✉ Escribir un correo</a><button class="btn" type="button" onclick="navigator.clipboard?.writeText('${email}').then(()=>toast('Dirección copiada')).catch(()=>toast('Selecciona y copia la dirección'))">Copiar dirección</button></div>
   </section>
   <section class="card mc-contact-card mc-contact-aside">
@@ -160,7 +160,7 @@ function contactoView(){
 }
 async function render(){let html='';if(current==='dashboard')html=await (window.PbiDashboard&&typeof window.PbiDashboard.view==='function'?window.PbiDashboard.view():dashboard());if(current==='catalog')html=await catalogView(false);if(current==='wishlist')html=await catalogView(true);if(current==='series')html=await seriesView();if(current==='master')html=await masterView();if(current==='purchases')html=await purchasesView();if(current==='quality')html=await quality();if(current==='stats')html=await stats();if(current==='backup')html=await backupView();if(current==='contacto')html=contactoView();$('#view').innerHTML=html;if(current==='catalog')await renderCat(false);if(current==='wishlist')await renderCat(true);if(current==='series')await renderSeries();if(current==='master'&&(await allStore('master')).length)await renderMaster()}
 window.onclick=e=>{if(e.target.id==='modal')closeModal()};window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;$('#installBtn').classList.remove('hidden')});$('#installBtn').onclick=async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$('#installBtn').classList.add('hidden')}};
-function startupFailure(stage,e){console.error('[COMICTECA startup:'+stage+']',e);const view=document.querySelector('#view')||document.body;const msg=stage==='storage'?'No se ha podido acceder al almacenamiento local en este navegador. Tus datos no se han borrado. Cierra otras pestañas de COMICTECA y vuelve a intentarlo.':'La aplicación no ha podido completar el arranque. Tus datos locales no se han borrado.';view.innerHTML=`<div class="card" style="margin:24px;max-width:760px"><h2>No se pudo iniciar COMICTECA</h2><p>${msg}</p><p class="muted">Detalle técnico: ${String(e&&e.message||e||'Error desconocido').replace(/[<>&]/g,s=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[s]))}</p><button class="btn primary" onclick="location.reload()">Reintentar</button></div>`}
+function startupFailure(stage,e){console.error('[COMICTECA startup:'+stage+']',e);const view=document.querySelector('#view')||document.body;const msg=stage==='storage'?'No se ha podido abrir tu colección. Tus datos no se han borrado. Cierra otras pestañas de COMICTECA y vuelve a intentarlo.':'No se ha podido abrir la aplicación. Vuelve a intentarlo.';view.innerHTML=`<div class="card" style="margin:24px;max-width:760px"><h2>No se pudo iniciar COMICTECA</h2><p>${msg}</p><button class="btn primary" onclick="location.reload()">Reintentar</button></div>`}
 // Repaint only after a verified add-only cloud recovery; never interrupt a form.
 window.addEventListener('mc-catalog-cloud-merged',async event=>{
  const n=Number(event.detail?.added||0);

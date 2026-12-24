@@ -135,13 +135,13 @@
         }catch(e){console.warn('Catalog reconcile',x?.id,e);st.errors++}
       }
       st.publisherIndex++;stateSet(st);last={...st,publishers:list.length};
-      if(changedThis&&typeof toast==='function')toast(`${g.publisher}: ${changedThis} ficha${changedThis===1?'':'s'} reconciliada${changedThis===1?'':'s'} con el Maestro`);
+
       if(st.publisherIndex<list.length)schedule(300);else{
         st.done=true;stateSet(st);last={...st,publishers:list.length,done:true};
         try{window.CloudSync?.schedule?.()}catch{}
         setTimeout(()=>window.mcRepairExistingCovers?.rerun?.(),400);
         setTimeout(()=>window.mcAutoImportMasterCovers?.schedule?.(0),1200);
-        if(typeof toast==='function')toast(`Reconciliación terminada: ${st.changed} fichas corregidas · ${st.ambiguous} ambiguas sin tocar`);
+
       }
       return last;
     }finally{window.__mcCatalogReconcileRunning=false;running=false}
