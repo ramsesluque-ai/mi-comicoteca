@@ -35,32 +35,44 @@
   *{box-sizing:border-box}main{font:14px/1.5 system-ui;color:#e5f1ff;padding:clamp(12px,3vw,26px)}h2,h3,p{margin:0 0 8px}small,.sub{color:#aac2da}button,input,select{font:inherit;background:#102b42;color:inherit;padding:8px 11px;border:1px solid #315679;border-radius:8px;max-width:100%}button{cursor:pointer}button:hover,button.on{background:#1c5482}button.primary{background:#057362}button:disabled{opacity:.5;cursor:default}a{color:#79cfff}header,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between}.row{margin:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stat,article,details{background:#0d2438;border:1px solid #1e405e;border-radius:12px;padding:12px}.stat b{display:block;font-size:23px;color:#72e6cd}article{display:flex;align-items:center;gap:12px;margin:7px 0;flex-wrap:wrap}article div{flex:1;min-width:150px;overflow-wrap:anywhere}img{width:55px;max-height:95px;object-fit:contain}label{display:block;color:#b5cbe1}label input:not([type=checkbox]){width:100%;display:block;color:white}.edit{grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr))}#msg{color:#ffd591}summary{cursor:pointer}form{padding:10px 0}#list{overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:2px solid #7ae9df}
   </style><main><header><div><small>ADMINISTRACIÓN PRIVADA</small><h2>Agente editorial</h2></div><button id="close">Cerrar ×</button></header>
   <p class="sub">La búsqueda de ECC continúa con el panel cerrado. Solo las fichas que publiques pasarán al Maestro compartido.</p>
+  <section id="directory"><div class="row"><input id="filterPub" type="search" placeholder="Buscar editorial" aria-label="Buscar editorial"><select id="pub" style="flex:1;min-width:145px" aria-label="Editorial"></select><button id="newPub">+ Añadir editorial</button></div>
+  <div id="dirInfo" class="sub"></div>
+  <form id="pubForm" hidden><div class="row"><input required maxlength="120" id="pubName" placeholder="Nombre de la editorial"><input type="url" id="pubURL" placeholder="https://… (catálogo opcional)"><button class="primary">Guardar editorial</button></div><small>La editorial se guardará en tu agente privado. El enlace sirve para consultar la web. El rastreo automático está disponible para ECC.</small></form>
+  <div class="row"><button id="newBook">+ Añadir ficha</button><button id="mine">Cruzar con mi colección</button><button id="browse">Explorar Maestro</button></div>
+  <form id="entry" hidden><div class="grid edit"><label>Cabecera<input name="series" required maxlength="260"></label><label>Número<input name="issueNr" required value="1" maxlength="30"></label><label>Título<input name="title" maxlength="350"></label><label>ISBN-13 (opcional)<input name="isbn" maxlength="25"></label><label>Fecha de publicación<input name="publicationDate" type="date"></label><label>Edición<input name="edition" maxlength="100"></label></div><div class="row"><button class="primary">Guardar para revisar</button></div></form></section>
   <div id="stats" class="grid"></div>
   <div class="row"><strong id="status"></strong><button id="toggle">Iniciar</button><button id="refresh">Actualizar</button></div>
   <details><summary>Añadir fuentes y fichas</summary><div class="row"><input id="link" style="flex:1" placeholder="https://www.ecceditorial.com/comics/…"><button id="add">Añadir serie ECC</button></div>
   <p>Para otras editoriales, importa un JSON con una lista de fichas o un CSV con separador punto y coma. Campos obligatorios en la primera línea.</p>
-  <p><code>publisher;series;issueNr;title</code><br><small>Opcionales · isbn, publicationDate, startYear, pages, authors, writer, artist, format, edition, volume, sourceUrl, coverUrl</small></p><input type="file" id="file" accept=".json,.csv"><button id="import">Importar para revisar</button><hr><input id="minePub" value="ECC" aria-label="Editorial de mi colección"><button id="mine">Cruzar con mi colección</button><p><small>Solo fichas sin coincidencia directa. Se excluyen imágenes privadas, precios, notas y ubicación.</small></p></details>
-  <div id="controls"><div class="row"><button id="books">Fichas</button><button id="jobs">Enlaces ECC</button><select id="pub" aria-label="Editorial"></select><select id="stage" aria-label="Estado"></select><input id="search" type="search" placeholder="Título, serie o ISBN"><button id="find">Buscar</button></div><p id="legend" class="sub"></p></div>
+  <p><code>publisher;series;issueNr;title</code><br><small>Opcionales · isbn, publicationDate, startYear, pages, authors, writer, artist, format, edition, volume, sourceUrl, coverUrl</small></p><input type="file" id="file" accept=".json,.csv"><button id="import">Importar para revisar</button><hr><p><small>El cruce con tu colección utiliza solo fichas sin coincidencia directa. Se excluyen imágenes privadas, precios, notas y ubicación.</small></p></details>
+  <div id="controls"><div class="row"><button id="books">Fichas</button><button id="jobs">Enlaces ECC</button><select id="stage" aria-label="Estado"></select><input id="search" type="search" placeholder="Título, serie o ISBN"><button id="find">Buscar</button></div><p id="legend" class="sub"></p></div>
   <p id="msg" role="status"></p><section id="list"></section><div id="pager" class="row"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></main>`;
   const $=id=>root.getElementById(id),msg=t=>$('msg').textContent=t;
-  let mode='items',offset=0,stats,rows=[],pending=false,cache=null,editing=false;
+  let directory=[],selected='ECC',mode='items',offset=0,stats,rows=[],pending=false,cache=null,editing=false;
   d.showModal();$('close').onclick=()=>d.close();
-  const run=async f=>{if(pending)return;pending=true;msg('Procesando…');try{await f();if($('msg').textContent==='Procesando…')msg('')}catch(e){msg(e.message)}finally{pending=false}};
+  const run=async f=>{if(pending)return;pending=true;$('pub').disabled=true;$('filterPub').disabled=true;msg('Procesando…');try{await f();if($('msg').textContent==='Procesando…')msg('')}catch(e){msg(e.message)}finally{pending=false;$('pub').disabled=false;$('filterPub').disabled=false}};
+  const canon=x=>String(x||'').trim().toLocaleLowerCase('es').replace(/\s+/g,' ');
+  function options(){
+    const filter=norm($('filterPub').value),visible=directory.filter(x=>norm(x.name).includes(filter));
+    $('pub').innerHTML=visible.map(x=>'<option value="'+esc(x.name)+'">'+esc(x.name==='forum'?'Forum':x.name)+(x.manual?' · manual':'')+'</option>').join('');
+    $('pub').value=selected;
+    const cur=directory.find(x=>x.name===selected);
+    $('dirInfo').innerHTML='<b>'+esc(selected)+'</b> · '+(filter?visible.length+' resultados de ':'')+directory.length+' editoriales '+source(cur?.site).replace('Ver fuente','Abrir catálogo');
+  }
   async function counts(){
-    stats=await rpc('stats');const old=$('pub').value;
-    $('pub').innerHTML=stats.publishers.map(x=>'<option>'+esc(x.name)+'</option>').join('');
-    if(stats.publishers.some(x=>x.name===old))$('pub').value=old;
+    stats=await rpc('stats');
+    if(!directory.length){directory=await rpc('publishers');selected=directory.find(x=>canon(x.name)===canon(selected))?.name||'ECC';options()}
     $('status').textContent=stats.active?'ECC · En curso':stats.pending?'ECC · En pausa':'ECC · Sin cola';
     $('toggle').textContent=stats.active?'Pausar':'Reanudar';
-    const p=stats.publishers.find(z=>z.name===$('pub').value);
+    const p=stats.publishers.filter(z=>canon(z.name)===canon(selected)).reduce((a,z)=>({waiting:a.waiting+z.waiting,missing:a.missing+z.missing,done:a.done+z.done}),{waiting:0,missing:0,done:0});
     $('stats').innerHTML=[['Páginas ECC leídas',stats.read+' / '+stats.jobs],['Enlaces a revisar',stats.issues],['Fichas para revisar',p?.waiting||0],['Sin imagen de origen',p?.missing||0],['Publicadas',p?.done||0]].map(([label,n])=>'<div class="stat"><small>'+label+'</small><b>'+n+'</b></div>').join('')
   }
   async function catalog(pub){
    if(cache?.pub===pub)return cache.list;
-   const idx=await mcSEMasterIndex(),meta=mcSEPublisherMeta(idx,pub),all=await mcSEChunks(meta.flatMap(x=>x.chunks||[]));
+   const idx=await mcSEMasterIndex(),meta=idx.publishers.filter(x=>canon(x.publisher)===canon(pub)),all=await mcSEChunks(meta.flatMap(x=>x.chunks||[]));
    const extras=await Promise.all([mcManualAdditions(),mcNovedadesArchive()]);
    let cursor_key='',cloud=[];for(;;){const part=await rpc('',{pub,code:'',cursor_key},'mc_master_catalog');cloud.push(...part);if(part.length<500)break;const next=part.at(-1)?.id;if(!next||next===cursor_key)throw Error('Catálogo incompleto');cursor_key=next}
-   const list=mcMergeCatalog([...all,...extras.flat().filter(x=>norm(x.publisher)===norm(pub))],cloud);
+   const list=mcMergeCatalog([...all,...extras.flat().filter(x=>canon(x.publisher)===canon(pub))],cloud);
    cache={pub,list};return list
   }
   function matches(b){
@@ -68,25 +80,32 @@
    return (cache?.list||[]).filter(x=>code&&code===norm(x.isbn)||x.sourceUrl&&x.sourceUrl===b.sourceUrl&&b.sourceUrl?.includes('/comic/')||t&&t===norm(x.title)||s===norm(x.catalogHeader||x.series)&&n===norm(x.issueNr||x.issue).replace(/^0+(?=\d)/,''))
   }
   function view(m){
-   mode=m;offset=0;$('pub').hidden=m==='jobs';$('books').className=m==='items'?'on':'';$('jobs').className=m==='jobs'?'on':'';
-   $('stage').innerHTML=(m==='items'?['revisar','publicada','omitida']:['revisar','pendiente','consultando','leída']).map(x=>'<option>'+x+'</option>').join('');$('search').value='';return refresh()
+   mode=m;offset=0;$('browse').className=m==='master'?'on':'';$('books').className=m==='items'?'on':'';$('jobs').className=m==='jobs'?'on':'';
+   $('stage').innerHTML=(m==='master'?['Todas','Sin portada','Sin ISBN']:m==='items'?['revisar','publicada','omitida']:['revisar','pendiente','consultando','leída']).map(x=>'<option>'+x+'</option>').join('');$('search').value='';return refresh()
   }
   function source(u){return url(u)?'<a target="_blank" rel="noopener noreferrer" href="'+url(u)+'">Ver fuente ↗</a>':''}
   function preview(u){return url(u)&&/^https:\/\/www\.ecceditorial\.com\/content\/productos\//.test(u)?'<img loading="lazy" referrerpolicy="no-referrer" alt="Portada ECC" src="'+url(u)+'">':''}
   async function refresh(){
-   editing=false;$('controls').hidden=false;$('pager').style.display='';$('list').replaceChildren();await counts();
-   const pub=$('pub').value;if(mode==='items'&&pub)await catalog(pub);
-   rows=await rpc(mode,{state:$('stage').value,pub,offset,q:$('search').value.trim()});
-   $('legend').textContent=mode==='jobs'?'El agente distingue las páginas de series, la paginación y las consultas de ISBN.':'Las coincidencias se calculan por ISBN, título, enlace o serie y número. Comprueba año y edición antes de unir fichas.';
+   editing=false;$('directory').hidden=false;$('controls').hidden=false;$('pager').style.display='';$('list').replaceChildren();await counts();
+   const pub=selected;
+   if(mode==='master'){
+    const list=await catalog(pub),q=norm($('search').value),st=$('stage').value;
+    const filtered=list.filter(x=>(st!=='Sin portada'||!x.coverUrl)&&(st!=='Sin ISBN'||!x.isbn)&&(!q||norm([x.series,x.catalogHeader,x.title,x.isbn,x.issueNr].join(' ')).includes(q)));
+    rows=filtered.slice(offset,offset+25).map(book=>({book,state:'base'}));
+    $('legend').textContent=filtered.length+' fichas de '+pub+'. Puedes llevarlas a revisión privada para buscar datos y portada.';
+   }else{
+    rows=await rpc(mode,{state:$('stage').value,pub,offset,q:$('search').value.trim()});
+    if(mode==='items'&&rows.length)await catalog(pub);
+   $('legend').textContent=mode==='jobs'?'El agente distingue las páginas de series, la paginación y las consultas de ISBN.':'Las coincidencias se calculan por ISBN, título, enlace o serie y número. Comprueba año y edición antes de unir fichas.';}
    $('list').innerHTML=rows.map((r,i)=>{
-    const b=r.book,hit=b?matches(b):[],info=b?[b.series,'N.º '+b.issueNr,b.publicationDate,b.isbn,!b.coverUrl?'Sin portada':'',r.state==='revisar'?(hit.length?hit.length+' posibles coincidencias':'Sin coincidencia'):''].filter(Boolean).join(' · '):[r.kind,r.note||r.found+' fichas'].join(' · ');
-    return '<article>'+preview(b?.coverUrl)+'<div><strong>'+esc(b?.title||r.label)+'</strong><br><small>'+esc(info)+'</small></div>'+source(b?b.sourceUrl:r.url)+(b?'<button data-i="'+i+'">'+(r.state==='revisar'?'Revisar':r.state==='omitida'?'Recuperar':'Ver ficha')+'</button>':r.state==='revisar'&&r.url.startsWith('https://www.ecceditorial.com/')?'<button data-i="'+i+'">Reintentar</button>':'')+'</article>'
+    const b=r.book,hit=b&&mode!=='master'?matches(b):[],info=b?[b.series,'N.º '+b.issueNr,b.publicationDate,b.isbn,!b.coverUrl?'Sin portada':'',r.state==='revisar'?(hit.length?hit.length+' posibles coincidencias':'Sin coincidencia'):''].filter(Boolean).join(' · '):[r.kind,r.note||r.found+' fichas'].join(' · ');
+    return '<article>'+preview(b?.coverUrl)+'<div><strong>'+esc(b?.title||b?.catalogHeader||b?.series||r.label)+'</strong><br><small>'+esc(info)+'</small></div>'+source(b?b.sourceUrl:r.url)+(b?'<button data-i="'+i+'">'+(r.state==='base'?'Añadir a revisión':r.state==='revisar'?'Revisar':r.state==='omitida'?'Recuperar':'Ver ficha')+'</button>':r.state==='revisar'&&r.url.startsWith('https://www.ecceditorial.com/')?'<button data-i="'+i+'">Reintentar</button>':'')+'</article>'
    }).join('')||'<p>No hay resultados en esta página.</p>';
    $('prev').disabled=!offset;$('next').disabled=rows.length<25;$('page').textContent='Página '+(1+offset/25);
    root.querySelectorAll('img').forEach(el=>el.onerror=()=>el.remove())
   }
   function edit(r){
-   editing=true;$('controls').hidden=true;$('pager').style.display='none';
+   editing=true;$('directory').hidden=true;$('controls').hidden=true;$('pager').style.display='none';
    const b=r.book,review=r.state==='revisar';
    const fields={title:'Título',series:'Cabecera',issueNr:'Número',volume:'Volumen',edition:'Edición',startYear:'Año de inicio',isbn:'ISBN-13',publicationDate:'Fecha de publicación',pages:'Páginas',format:'Formato',writer:'Guion',artist:'Dibujo',authors:'Autores',sourceUrl:'URL de la ficha',coverUrl:'URL de portada'};
    $('list').innerHTML='<div class="row"><button id="back">← Volver</button>'+source(b.sourceUrl)+preview(b.coverUrl)+(review&&!b.isbn&&r.url.startsWith('https://www.ecceditorial.com/comic/')?'<button id="detail">Consultar ISBN en ECC</button><small>'+esc(r.detail||'')+'</small>':'')+'</div><h3>'+esc(b.title)+'</h3><form id="form"><div class="grid edit">'+Object.entries(fields).map(([k,label])=>'<label>'+label+'<input '+(!review?'readonly ':'')+(['title','series','issueNr'].includes(k)?'required ':'')+'name="'+k+'" maxlength="600" type="'+(k==='publicationDate'?'date':'text')+'" value="'+esc(b[k]||'')+'"></label>').join('')+'</div>'+(review?`
@@ -134,17 +153,45 @@
    })};
   }
   $('list').onclick=e=>{const i=e.target.dataset.i;if(i==null)return;const r=rows[i];run(async()=>{
+    if(r.state==='base'){
+     const x=r.book,b={publisher:selected,series:x.catalogHeader||x.series,issueNr:String(x.issueNr||x.issue||'1'),title:x.title||x.catalogHeader||x.series};
+     for(const k of ['isbn','publicationDate','volume','edition','format','authors','artist','writer','startYear','pages','sourceUrl','coverUrl'])if(x[k]&&x[k]!=='-1')b[k]=String(x[k]);
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(b.publicationDate||''))delete b.publicationDate;
+     const n=await rpc('import',{books:[b]});await counts();msg(n?'Ficha añadida a la bandeja privada. Entra en Fichas para revisarla.':'La ficha ya estaba registrada.');return
+    }
     if(!r.book||r.state==='omitida'){await rpc(r.book?'restore':'retry',{url:r.url});await refresh()}else edit(r)
   })};
   $('books').onclick=()=>run(()=>view('items'));$('jobs').onclick=()=>run(()=>view('jobs'));
   $('prev').onclick=()=>run(()=>{offset=Math.max(0,offset-25);return refresh()});$('next').onclick=()=>run(()=>{offset+=25;return refresh()});
-  $('find').onclick=$('stage').onchange=$('pub').onchange=()=>run(()=>{offset=0;return refresh()});
+  $('filterPub').oninput=options;
+  $('filterPub').onkeydown=e=>{if(e.key==='Enter'&&$('pub').options.length){e.preventDefault();$('pub').selectedIndex=0;$('pub').onchange()}};
+  async function choose(name){
+   selected=name;cache=null;$('filterPub').value='';$('entry').reset();$('entry').hidden=true;$('pubForm').hidden=true;options();await view(mode==='master'?'master':'items')
+  }
+  $('pub').onchange=()=>run(()=>choose($('pub').value));
+  $('browse').onclick=()=>run(()=>view('master'));
+  $('newPub').onclick=()=>{$('pubForm').hidden=!$('pubForm').hidden;if(!$('pubForm').hidden)$('pubName').focus()};
+  $('pubForm').onsubmit=e=>{e.preventDefault();run(async()=>{
+   const name=$('pubName').value.trim(),url=$('pubURL').value.trim();
+   const known=directory.find(x=>canon(x.name)===canon(name));
+   if(known){await choose(known.name);msg('Ya existe. Se ha seleccionado '+known.name+'.');return}
+   const saved=await rpc('publisher_add',{name,url});directory=await rpc('publishers');$('pubForm').reset();mode='items';await choose(saved);msg('Editorial guardada en tu agente privado.')
+  })};
+  $('newBook').onclick=()=>{$('entry').hidden=!$('entry').hidden;if(!$('entry').hidden)$('entry').elements.series.focus()};
+  $('entry').onsubmit=e=>{e.preventDefault();run(async()=>{
+   const b=Object.fromEntries([...new FormData($('entry'))].map(([k,v])=>[k,v.trim()]));
+   b.publisher=selected;b.isbn=norm(b.isbn);if(!b.title)b.title=b.series+' · '+b.issueNr;
+   if(!b.series||!b.issueNr||/[<>]/.test(b.series+b.title+b.issueNr))throw Error('Revisa la cabecera, el número y el título.');
+   if(b.isbn&&(!/^97[89]\d{10}$/.test(b.isbn)||[...b.isbn].reduce((a,c,i)=>a+Number(c)*(i%2?3:1),0)%10))throw Error('Comprueba el ISBN-13.');
+   const n=await rpc('import',{books:[b]});$('entry').reset();$('entry').hidden=true;mode='items';offset=0;$('stage').innerHTML='<option>revisar</option><option>publicada</option><option>omitida</option>';$('search').value=b.title.slice(0,90);$('books').className='on';$('jobs').className=$('browse').className='';await refresh();msg(n?'Ficha guardada para revisión.':'La ficha ya estaba registrada.')
+  })};
+  $('find').onclick=$('stage').onchange=()=>run(()=>{offset=0;return refresh()});
   $('search').onkeydown=e=>{if(e.key==='Enter')$('find').click()};
   $('refresh').onclick=()=>run(editing?counts:refresh);
   $('toggle').onclick=()=>run(async()=>{await rpc(stats.active?'pause':'start');await counts()});
   $('add').onclick=()=>run(async()=>{await rpc('add',{url:$('link').value.trim()});$('link').value='';await counts();msg('Enlace registrado.')});
   $('mine').onclick=()=>run(async()=>{
-   const pub=$('minePub').value.trim();if(!pub)throw Error('Indica la editorial');
+   const pub=selected;if(!pub)throw Error('Indica la editorial');
    const saved=cache;let books=[];
    try{
     await catalog(pub);
@@ -174,7 +221,7 @@
     }
     if(!Array.isArray(books)||!books.length||books.some(b=>!['publisher','title','series','issueNr'].every(k=>String(b?.[k]??'').trim())))throw Error('Faltan campos obligatorios.');
     let n=0;for(let i=0;i<books.length;i+=50)n+=await rpc('import',{books:books.slice(i,i+50)});
-    await view('items');msg(n+' fichas añadidas para revisión de '+books.length+'.')
+    directory=[];selected=books[0].publisher.trim();$('filterPub').value='';await view('items');msg(n+' fichas añadidas para revisión de '+books.length+'.')
   });
   const timer=setInterval(()=>{if(!d.open||!allowed()){clearInterval(timer);return}if(!pending&&stats?.active)run(counts)},30000);
   d.addEventListener('close',()=>{clearInterval(timer);d.remove();if(dialog===d)dialog=null},{once:true});
