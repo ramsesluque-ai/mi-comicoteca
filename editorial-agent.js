@@ -1,0 +1,184 @@
+'use strict';
+(()=>{
+ const owner='0bcbe06d-263d-4ac1-a516-355d27d417f1';
+ let dialog,navButton,verified='',busy=false,sessionEpoch=0;
+ const session=()=>{for(const storage of [sessionStorage,localStorage]){
+  try{const x=JSON.parse(storage.getItem('mc_supabase_session_v1'));if(x?.access_token)return x}catch{}
+ }};
+ const allowed=()=>session()?.user?.id===owner&&(typeof MC_ACCOUNT_ID==='undefined'||MC_ACCOUNT_ID===owner);
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const url=s=>/^https:\/\/[a-z0-9.-]+\/[^<>"'\s]+$/i.test(s||'')?esc(s):'';
+ const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+ async function rpc(op,args={},fn='mc_editorial_agent'){
+  const c=window.MI_COMICOTECA_CLOUD,t=session()?.access_token,e=sessionEpoch;
+  if(!allowed()||!t)throw Error('Sesión cerrada');
+  const r=await fetch(c.url+'/rest/v1/rpc/'+fn,{method:'POST',cache:'no-store',signal:AbortSignal.timeout(25000),headers:{apikey:c.publishableKey,Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(fn==='mc_editorial_agent'?{op,args}:args)});
+  if(!allowed()||e!==sessionEpoch||session()?.access_token!==t)throw Error('Sesión cerrada');
+  const data=await r.json();if(!r.ok)throw Error(r.status===403||r.status===401?'Acceso restringido':data.message||'No se pudo completar la operación');return data
+ }
+ async function init(){
+  const token=allowed()?session()?.access_token:'';
+  if(!token){verified='';navButton?.remove();if(dialog){dialog.close();dialog.remove();dialog=null;sessionEpoch++}return}
+  if(busy)return;
+  if(token!==verified){
+   busy=true;try{await rpc('stats');verified=token}catch{navButton?.remove();dialog?.close();return}finally{busy=false}
+  }
+  const nav=document.querySelector('.side .nav');if(!nav||!allowed()||navButton?.isConnected)return;
+  navButton=document.createElement('button');navButton.id='mcEditorialAgent';navButton.textContent='Agente editorial';navButton.onclick=open;nav.append(navButton)
+ }
+ function open(){
+  if(!allowed())return;
+  dialog?.remove();const d=dialog=document.createElement('dialog');document.body.append(d);
+  const host=document.createElement('div');d.append(host);const root=host.attachShadow({mode:'open'});
+  d.style.cssText='width:min(1080px,96vw);max-width:96vw;height:90dvh;max-height:94dvh;padding:0;border:1px solid #315679;border-radius:18px;background:#081827;color:#ebf4ff;z-index:2147483646';
+  root.innerHTML=`<style>
+  *{box-sizing:border-box}main{font:14px/1.5 system-ui;color:#e5f1ff;padding:clamp(12px,3vw,26px)}h2,h3,p{margin:0 0 8px}small,.sub{color:#aac2da}button,input,select{font:inherit;background:#102b42;color:inherit;padding:8px 11px;border:1px solid #315679;border-radius:8px;max-width:100%}button{cursor:pointer}button:hover,button.on{background:#1c5482}button.primary{background:#057362}button:disabled{opacity:.5;cursor:default}a{color:#79cfff}header,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between}.row{margin:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stat,article,details{background:#0d2438;border:1px solid #1e405e;border-radius:12px;padding:12px}.stat b{display:block;font-size:23px;color:#72e6cd}article{display:flex;align-items:center;gap:12px;margin:7px 0;flex-wrap:wrap}article div{flex:1;min-width:150px;overflow-wrap:anywhere}img{width:55px;max-height:95px;object-fit:contain}label{display:block;color:#b5cbe1}label input:not([type=checkbox]){width:100%;display:block;color:white}.edit{grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr))}#msg{color:#ffd591}summary{cursor:pointer}form{padding:10px 0}#list{overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:2px solid #7ae9df}
+  </style><main><header><div><small>ADMINISTRACIÓN PRIVADA</small><h2>Agente editorial</h2></div><button id="close">Cerrar ×</button></header>
+  <p class="sub">La búsqueda de ECC continúa con el panel cerrado. Solo las fichas que publiques pasarán al Maestro compartido.</p>
+  <div id="stats" class="grid"></div>
+  <div class="row"><strong id="status"></strong><button id="toggle">Iniciar</button><button id="refresh">Actualizar</button></div>
+  <details><summary>Añadir fuentes y fichas</summary><div class="row"><input id="link" style="flex:1" placeholder="https://www.ecceditorial.com/comics/…"><button id="add">Añadir serie ECC</button></div>
+  <p>Para otras editoriales, importa un JSON con una lista de fichas o un CSV con separador punto y coma. Campos obligatorios en la primera línea.</p>
+  <p><code>publisher;series;issueNr;title</code><br><small>Opcionales · isbn, publicationDate, startYear, pages, authors, writer, artist, format, edition, volume, sourceUrl, coverUrl</small></p><input type="file" id="file" accept=".json,.csv"><button id="import">Importar para revisar</button><hr><input id="minePub" value="ECC" aria-label="Editorial de mi colección"><button id="mine">Cruzar con mi colección</button><p><small>Solo fichas sin coincidencia directa. Se excluyen imágenes privadas, precios, notas y ubicación.</small></p></details>
+  <div id="controls"><div class="row"><button id="books">Fichas</button><button id="jobs">Enlaces ECC</button><select id="pub" aria-label="Editorial"></select><select id="stage" aria-label="Estado"></select><input id="search" type="search" placeholder="Título, serie o ISBN"><button id="find">Buscar</button></div><p id="legend" class="sub"></p></div>
+  <p id="msg" role="status"></p><section id="list"></section><div id="pager" class="row"><button id="prev">Anterior</button><span id="page"></span><button id="next">Siguiente</button></div></main>`;
+  const $=id=>root.getElementById(id),msg=t=>$('msg').textContent=t;
+  let mode='items',offset=0,stats,rows=[],pending=false,cache=null,editing=false;
+  d.showModal();$('close').onclick=()=>d.close();
+  const run=async f=>{if(pending)return;pending=true;msg('Procesando…');try{await f();if($('msg').textContent==='Procesando…')msg('')}catch(e){msg(e.message)}finally{pending=false}};
+  async function counts(){
+    stats=await rpc('stats');const old=$('pub').value;
+    $('pub').innerHTML=stats.publishers.map(x=>'<option>'+esc(x.name)+'</option>').join('');
+    if(stats.publishers.some(x=>x.name===old))$('pub').value=old;
+    $('status').textContent=stats.active?'ECC · En curso':stats.pending?'ECC · En pausa':'ECC · Sin cola';
+    $('toggle').textContent=stats.active?'Pausar':'Reanudar';
+    const p=stats.publishers.find(z=>z.name===$('pub').value);
+    $('stats').innerHTML=[['Páginas ECC leídas',stats.read+' / '+stats.jobs],['Enlaces a revisar',stats.issues],['Fichas para revisar',p?.waiting||0],['Sin imagen de origen',p?.missing||0],['Publicadas',p?.done||0]].map(([label,n])=>'<div class="stat"><small>'+label+'</small><b>'+n+'</b></div>').join('')
+  }
+  async function catalog(pub){
+   if(cache?.pub===pub)return cache.list;
+   const idx=await mcSEMasterIndex(),meta=mcSEPublisherMeta(idx,pub),all=await mcSEChunks(meta.flatMap(x=>x.chunks||[]));
+   const extras=await Promise.all([mcManualAdditions(),mcNovedadesArchive()]);
+   let cursor_key='',cloud=[];for(;;){const part=await rpc('',{pub,code:'',cursor_key},'mc_master_catalog');cloud.push(...part);if(part.length<500)break;const next=part.at(-1)?.id;if(!next||next===cursor_key)throw Error('Catálogo incompleto');cursor_key=next}
+   const list=mcMergeCatalog([...all,...extras.flat().filter(x=>norm(x.publisher)===norm(pub))],cloud);
+   cache={pub,list};return list
+  }
+  function matches(b){
+   const code=norm(b.isbn),s=norm(b.series),t=norm(b.title),n=norm(b.issueNr).replace(/^0+(?=\d)/,'');
+   return (cache?.list||[]).filter(x=>code&&code===norm(x.isbn)||x.sourceUrl&&x.sourceUrl===b.sourceUrl&&b.sourceUrl?.includes('/comic/')||t&&t===norm(x.title)||s===norm(x.catalogHeader||x.series)&&n===norm(x.issueNr||x.issue).replace(/^0+(?=\d)/,''))
+  }
+  function view(m){
+   mode=m;offset=0;$('pub').hidden=m==='jobs';$('books').className=m==='items'?'on':'';$('jobs').className=m==='jobs'?'on':'';
+   $('stage').innerHTML=(m==='items'?['revisar','publicada','omitida']:['revisar','pendiente','consultando','leída']).map(x=>'<option>'+x+'</option>').join('');$('search').value='';return refresh()
+  }
+  function source(u){return url(u)?'<a target="_blank" rel="noopener noreferrer" href="'+url(u)+'">Ver fuente ↗</a>':''}
+  function preview(u){return url(u)&&/^https:\/\/www\.ecceditorial\.com\/content\/productos\//.test(u)?'<img loading="lazy" referrerpolicy="no-referrer" alt="Portada ECC" src="'+url(u)+'">':''}
+  async function refresh(){
+   editing=false;$('controls').hidden=false;$('pager').style.display='';$('list').replaceChildren();await counts();
+   const pub=$('pub').value;if(mode==='items'&&pub)await catalog(pub);
+   rows=await rpc(mode,{state:$('stage').value,pub,offset,q:$('search').value.trim()});
+   $('legend').textContent=mode==='jobs'?'El agente distingue las páginas de series, la paginación y las consultas de ISBN.':'Las coincidencias se calculan por ISBN, título, enlace o serie y número. Comprueba año y edición antes de unir fichas.';
+   $('list').innerHTML=rows.map((r,i)=>{
+    const b=r.book,hit=b?matches(b):[],info=b?[b.series,'N.º '+b.issueNr,b.publicationDate,b.isbn,!b.coverUrl?'Sin portada':'',r.state==='revisar'?(hit.length?hit.length+' posibles coincidencias':'Sin coincidencia'):''].filter(Boolean).join(' · '):[r.kind,r.note||r.found+' fichas'].join(' · ');
+    return '<article>'+preview(b?.coverUrl)+'<div><strong>'+esc(b?.title||r.label)+'</strong><br><small>'+esc(info)+'</small></div>'+source(b?b.sourceUrl:r.url)+(b?'<button data-i="'+i+'">'+(r.state==='revisar'?'Revisar':r.state==='omitida'?'Recuperar':'Ver ficha')+'</button>':r.state==='revisar'&&r.url.startsWith('https://www.ecceditorial.com/')?'<button data-i="'+i+'">Reintentar</button>':'')+'</article>'
+   }).join('')||'<p>No hay resultados en esta página.</p>';
+   $('prev').disabled=!offset;$('next').disabled=rows.length<25;$('page').textContent='Página '+(1+offset/25);
+   root.querySelectorAll('img').forEach(el=>el.onerror=()=>el.remove())
+  }
+  function edit(r){
+   editing=true;$('controls').hidden=true;$('pager').style.display='none';
+   const b=r.book,review=r.state==='revisar';
+   const fields={title:'Título',series:'Cabecera',issueNr:'Número',volume:'Volumen',edition:'Edición',startYear:'Año de inicio',isbn:'ISBN-13',publicationDate:'Fecha de publicación',pages:'Páginas',format:'Formato',writer:'Guion',artist:'Dibujo',authors:'Autores',sourceUrl:'URL de la ficha',coverUrl:'URL de portada'};
+   $('list').innerHTML='<div class="row"><button id="back">← Volver</button>'+source(b.sourceUrl)+preview(b.coverUrl)+(review&&!b.isbn&&r.url.startsWith('https://www.ecceditorial.com/comic/')?'<button id="detail">Consultar ISBN en ECC</button><small>'+esc(r.detail||'')+'</small>':'')+'</div><h3>'+esc(b.title)+'</h3><form id="form"><div class="grid edit">'+Object.entries(fields).map(([k,label])=>'<label>'+label+'<input '+(!review?'readonly ':'')+(['title','series','issueNr'].includes(k)?'required ':'')+'name="'+k+'" maxlength="600" type="'+(k==='publicationDate'?'date':'text')+'" value="'+esc(b[k]||'')+'"></label>').join('')+'</div>'+(review?`
+   <div class="row"><button id="enrich" type="button">Buscar datos y portada</button><small>Con ISBN · Google Books y Open Library. Sin ISBN · GCD por serie y número.</small></div><div id="proposals"></div>
+   <p><label><input id="rights" type="checkbox"> Publicar también la portada. He verificado la imagen y el permiso para compartirla.</label></p>
+   <h3>Destino en el Maestro</h3><div id="options"></div><p class="sub">Al completar una ficha se conservan los datos que ya tiene. Ninguna acción modifica tu colección.</p>
+   <div class="row"><button class="primary" type="submit">Publicar en el Maestro compartido</button><button type="button" id="discard">Omitir</button></div>`:'')+'</form>';
+   $('back').onclick=()=>run(refresh);
+   if(!review)return;
+   const f=$('form'),read=()=>Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
+   function targets(){
+    const data=read(),possible=matches(data),code=norm(data.isbn);
+    const exact=possible.some(x=>code&&norm(x.isbn)===code||x.sourceUrl===data.sourceUrl&&data.sourceUrl.includes('/comic/'));
+    $('options').innerHTML='<select required id="target" aria-label="Destino"><option value="">Selecciona el destino</option>'+possible.map(x=>'<option value="'+esc(x.id)+'" '+(!x.id||code&&x.isbn&&norm(x.isbn)!==code?'disabled':'')+'>Completar · '+esc([x.title||x.series,x.issueNr,x.volume,x.publicationDate||x.startYear,x.edition,x.isbn,x.id].filter(Boolean).join(' · '))+'</option>').join('')+(exact?'':'<option value="+">Crear edición nueva</option>')+'</select>';
+   }
+   targets();f.oninput=e=>{if(['title','series','issueNr','isbn','sourceUrl'].includes(e.target.name))targets()};
+   $('enrich').onclick=()=>run(async()=>{
+    const x={...read(),publisher:b.publisher},errors=[];x.isbn=norm(x.isbn);
+    const found=x.isbn?await mcBookSources(x.isbn,errors):(await mcGcdByNumber(x,errors)).map(c=>({...c.data,source:'GCD'}));
+    $('proposals').replaceChildren();
+    for(const z of found){
+     const el=document.createElement('article');
+     el.innerHTML='<div>'+esc([z.source,z.title,z.publisher,z.isbn,z.publicationDate,z.pages&&z.pages+' págs.'].filter(Boolean).join(' · '))+'</div>'+source(z.coverUrl).replace('Ver fuente','Ver portada')+'<button type="button">Rellenar huecos</button>';
+     el.querySelector('button').onclick=()=>{
+      for(const k of ['isbn','writer','artist','authors','pages','coverUrl','publicationDate']){
+       const value=z[k]||(k==='authors'?z.unspecified:null);
+       if(value&&!f.elements[k].value&&(!['coverUrl'].includes(k)||url(value)))f.elements[k].value=String(value)
+      }
+      targets();$('rights').checked=false;msg('Revisa los datos antes de publicar.')
+     };$('proposals').append(el)
+    }
+    if(!found.length)msg(errors.length?'No se pudo consultar alguna fuente.':'No se encontraron coincidencias fiables.')
+   });
+   $('discard').onclick=()=>run(async()=>{await rpc('discard',{url:r.url});await refresh()});
+   if($('detail'))$('detail').onclick=()=>run(async()=>{await rpc('detail',{url:r.url});msg('Consulta en cola. Vuelve a abrir la ficha tras actualizar.');await counts()});
+   f.onsubmit=e=>{e.preventDefault();run(async()=>{
+    const book=read(),rights=$('rights').checked,target=$('target').value;
+    if(!target)throw Error('Selecciona el destino');
+    book.isbn=book.isbn.replace(/[-\s]/g,'');if(!rights)delete book.coverUrl;
+    if(!book.authors)book.authors=[book.writer,book.artist].filter(Boolean).join('; ');
+    if(!confirm((target==='+'?'Crear edición':'Completar ficha')+' en el Maestro para todos los usuarios: '+book.title+'?'))return;
+    await rpc('publish',{url:r.url,original:b,book,rights,target:target==='+'?'':target});cache=null;
+    if(typeof mcCatalogReads!=='undefined')mcCatalogReads.clear();if(window.MCMasterUI)window.MCMasterUI.catalogTime=0;
+    await refresh();msg('Ficha publicada en el Maestro.')
+   })};
+  }
+  $('list').onclick=e=>{const i=e.target.dataset.i;if(i==null)return;const r=rows[i];run(async()=>{
+    if(!r.book||r.state==='omitida'){await rpc(r.book?'restore':'retry',{url:r.url});await refresh()}else edit(r)
+  })};
+  $('books').onclick=()=>run(()=>view('items'));$('jobs').onclick=()=>run(()=>view('jobs'));
+  $('prev').onclick=()=>run(()=>{offset=Math.max(0,offset-25);return refresh()});$('next').onclick=()=>run(()=>{offset+=25;return refresh()});
+  $('find').onclick=$('stage').onchange=$('pub').onchange=()=>run(()=>{offset=0;return refresh()});
+  $('search').onkeydown=e=>{if(e.key==='Enter')$('find').click()};
+  $('refresh').onclick=()=>run(editing?counts:refresh);
+  $('toggle').onclick=()=>run(async()=>{await rpc(stats.active?'pause':'start');await counts()});
+  $('add').onclick=()=>run(async()=>{await rpc('add',{url:$('link').value.trim()});$('link').value='';await counts();msg('Enlace registrado.')});
+  $('mine').onclick=()=>run(async()=>{
+   const pub=$('minePub').value.trim();if(!pub)throw Error('Indica la editorial');
+   const saved=cache;let books=[];
+   try{
+    await catalog(pub);
+    for(const x of await allStore('comics')){
+     if(!allowed())throw Error('Sesión cerrada');
+     if(norm(x.publisher)!==norm(pub)||x.status&& !['owned','collection','coleccion','en colección'].includes(String(x.status).toLowerCase()))continue;
+     const series=x.catalogHeader||x.series,issueNr=x.issueNr||x.issue;
+     if(!series||!issueNr)continue;
+     const b={publisher:pub,series,issueNr,title:x.title||series+' · '+issueNr};
+     for(const k of ['isbn','authors','format','pages','volume','publicationDate','startYear','edition'])if(typeof x[k]==='string'&&x[k])b[k]=x[k];
+     if(!matches(b).length)books.push(b);
+    }
+   }finally{cache=saved}
+   if(!books.length){msg('No hay fichas nuevas para revisar en esa editorial.');return}
+   if(!confirm('Añadir '+books.length+' referencias bibliográficas a la bandeja privada de '+pub+'?'))return;
+   let n=0;for(let i=0;i<books.length;i+=50)n+=await rpc('import',{books:books.slice(i,i+50)});
+   await view('items');msg(n+' fichas añadidas para revisión.');
+  });
+  $('import').onclick=()=>run(async()=>{
+    const file=$('file').files[0];if(!file||file.size>3000000)throw Error('Selecciona un archivo de hasta 3 MB');
+    const raw=(await file.text()).trim();let books;
+    if(file.name.toLowerCase().endsWith('.json')){const obj=JSON.parse(raw);books=obj.items||obj}
+    else{
+     const lines=raw.split(/\r?\n/).filter(Boolean);
+     const cells=line=>line.split(/;(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x=>x.trim().replace(/^"|"$/g,'').replace(/""/g,'"'));
+     const keys=cells(lines.shift());books=lines.map(line=>{const values=cells(line);if(values.length!==keys.length)throw Error('Revisa las columnas del CSV');return Object.fromEntries(keys.map((k,i)=>[k,values[i]]))})
+    }
+    if(!Array.isArray(books)||!books.length||books.some(b=>!['publisher','title','series','issueNr'].every(k=>String(b?.[k]??'').trim())))throw Error('Faltan campos obligatorios.');
+    let n=0;for(let i=0;i<books.length;i+=50)n+=await rpc('import',{books:books.slice(i,i+50)});
+    await view('items');msg(n+' fichas añadidas para revisión de '+books.length+'.')
+  });
+  const timer=setInterval(()=>{if(!d.open||!allowed()){clearInterval(timer);return}if(!pending&&stats?.active)run(counts)},30000);
+  d.addEventListener('close',()=>{clearInterval(timer);d.remove();if(dialog===d)dialog=null},{once:true});
+  run(()=>view('items'));
+ }
+ window.addEventListener('storage',init);setInterval(init,5000);init()
+})();
