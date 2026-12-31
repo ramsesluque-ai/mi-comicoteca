@@ -63,7 +63,7 @@ window.mcProposeMasterCover=function(encoded){
  if(!identity_key)return alert('No se ha podido identificar esta ficha; revisa editorial, cabecera y número.');
  const modal=document.getElementById('modal');
  const title=String(x.title||x.catalogHeader||x.series||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- modal.innerHTML='<div class="modalbox"><div class="modalhead"><b>Portada y datos del cómic</b><button class="btn" id="mcContribBack">Cerrar</button></div><div class="modalbody"><div class="mc-contrib-record"><span class="mc-contrib-kicker">Ficha del Maestro</span><strong>'+title+'</strong><span class="mc-contrib-muted">'+(isbn?'ISBN '+isbn:'Editorial, serie y número identificados (sin ISBN)')+'</span></div><div class="mc-contrib-search"><div><b>2. Buscar datos y portada</b><p class="mc-contrib-muted">¿No tienes el archivo? Busca una portada para esta edición y verifica que coincida antes de seleccionarla.</p></div><button class="btn primary" type="button" id="mcContribLookup">Buscar datos y portada</button></div><div id="mcContribLookupResults" class="mc-contrib-results" aria-live="polite"></div><details class="mc-contrib-upload" open><summary>1. Adjuntar portada al Maestro</summary><p class="mc-contrib-notice">Puedes adjuntar la portada sin completar la declaración de derechos. Para aportar una imagen debes identificar la base de derechos. La publicación compartida requiere verificación; las aportaciones de otros usuarios permanecen en revisión.</p><div class="mc-contrib-formgrid"><label>Imagen (JPG, PNG o WebP; máximo 5 MB)<input id="mcContribFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Derechos de uso (obligatorio)<select id="mcContribRights"><option value="">Selecciona la autorización</option><option value="own_work">Soy autor o titular de los derechos</option><option value="licensed">Tengo permiso o licencia para compartirla públicamente</option><option value="public_domain">La imagen es de dominio público</option></select></label><label class="mc-wide">Justificación / licencia (obligatoria)<input id="mcContribNote" placeholder="Origen y permiso comprobable"></label></div><div class="mc-contrib-actions"><span id="mcContribStatus" role="status"></span><button class="btn primary" id="mcContribSend">Añadir portada</button></div></details></div></div>';
+ modal.innerHTML='<div class="modalbox"><div class="modalhead"><b>Portada y datos del cómic</b><button class="btn" id="mcContribBack">Cerrar</button></div><div class="modalbody"><div class="mc-contrib-record"><span class="mc-contrib-kicker">Ficha del Maestro</span><strong>'+title+'</strong><span class="mc-contrib-muted">'+(isbn?'ISBN '+isbn:'Editorial, serie y número identificados (sin ISBN)')+'</span></div><div class="mc-contrib-search"><div><b>2. Buscar datos y portada</b><p class="mc-contrib-muted">¿No tienes el archivo? Busca una portada para esta edición y verifica que coincida antes de seleccionarla.</p></div><button class="btn primary" type="button" id="mcContribLookup">Buscar datos y portada</button></div><div id="mcContribLookupResults" class="mc-contrib-results" aria-live="polite"></div><details class="mc-contrib-upload" open><summary>1. Adjuntar portada al Maestro</summary><p class="mc-contrib-notice">Para aportar una imagen debes identificar la base de derechos. La publicación compartida requiere verificación; las aportaciones de otros usuarios permanecen en revisión.</p><div class="mc-contrib-formgrid"><label>Imagen (JPG, PNG o WebP; máximo 5 MB)<input id="mcContribFile" type="file" accept="image/jpeg,image/png,image/webp"></label><label>Derechos de uso (obligatorio)<select id="mcContribRights"><option value="">Selecciona la autorización</option><option value="own_work">Soy autor o titular de los derechos</option><option value="licensed">Tengo permiso o licencia para compartirla públicamente</option><option value="public_domain">La imagen es de dominio público</option></select></label><label class="mc-wide">Justificación / licencia (obligatoria)<input id="mcContribNote" placeholder="Origen y permiso comprobable"></label></div><div class="mc-contrib-actions"><span id="mcContribStatus" role="status"></span><button class="btn primary" id="mcContribSend">Añadir portada</button></div></details></div></div>';
  // Individual remote image selection: user validates the edition before submitting.
  const searchExtra=document.createElement('div');
  searchExtra.className='mc-contrib-direct';
@@ -91,26 +91,70 @@ window.mcProposeMasterCover=function(encoded){
   const selected=contribFile.files?.[0];
   contribFileHint.textContent=selected?'Archivo preparado: '+selected.name+' · '+(selected.size/1024/1024).toFixed(2)+' MB':'Selecciona una imagen JPG, PNG o WebP de hasta 5 MB.';
  });
- let remoteChoice=null;
- async function chooseRemoteCover(url,source){
+ const owner=session()?.user?.id==='0bcbe06d-263d-4ac1-a516-355d27d417f1';
+ const send=modal.querySelector('#mcContribSend'),actions=send.closest('.mc-contrib-actions');
+ const message=modal.querySelector('#mcContribStatus'),noteField=modal.querySelector('#mcContribNote');
+ const chosen=document.createElement('div'),caption=document.createElement('strong');
+ chosen.style.cssText='display:none;align-items:center;gap:14px;padding:12px;border:2px solid #54d7bb;border-radius:10px;margin:12px 0;overflow-wrap:anywhere';
+ chosen.setAttribute('role','status');
+ const image=modal.querySelector('#mcContribSelectedPreview');
+ image.referrerPolicy='no-referrer';
+ image.style.maxHeight='126px';image.style.maxWidth='88px';
+ chosen.append(image,caption);
+ actions.before(chosen);
+ const actionText=owner?'Publicar en el Maestro':'Enviar a revisión';
+ send.textContent=actionText;
+ let remoteChoice=null,lastSource='',busy=false,done=false;
+ function markChoice(selected){
+  for(const btn of contribResults.querySelectorAll('[data-cover-choice]')){
+   const on=btn===selected;
+   btn.setAttribute('aria-pressed',String(on));
+   btn.textContent=on?'✓ Portada seleccionada':'Elegir esta portada';
+   btn.style.background=on?'#08705d':'';
+  }
+ }
+ function showActions(){
+  contribUpload.open=true;
+  send.focus({preventScroll:true});
+  send.scrollIntoView({block:'center',behavior:'instant'});
+ }
+ contribFile.addEventListener('change',()=>{
+   if(!contribFile.files?.length)return;
+   remoteChoice=null;chosen.style.display='none';image.removeAttribute('src');markChoice(null);
+   if(noteField.value===lastSource)noteField.value='';
+   lastSource='';message.textContent='';
+   modal.querySelector('#mcContribRemoteUrl').value='';
+   modal.querySelector('#mcContribRemoteStatus').textContent='';
+ });
+
+ async function chooseRemoteCover(url,source,selected,label){
+  if(busy||done)return;
   const status=document.getElementById('mcContribRemoteStatus'),preview=document.getElementById('mcContribSelectedPreview');
   const parsed=new URL(url);
   if(parsed.protocol!=='https:'||!parsed.hostname||parsed.username||parsed.password)throw Error('Se requiere una URL HTTPS de imagen.');
   remoteChoice={url:parsed.href,source:source||'Fuente externa'};
+  contribFile.value='';
+  contribFileHint.textContent='Si eliges un archivo, sustituirá a la portada seleccionada.';
+  markChoice(selected);
+  message.textContent='';status.textContent='';
+  caption.textContent='✓ Portada seleccionada · '+(label||remoteChoice.source);
+  chosen.style.display='flex';
+  preview.onerror=()=>{caption.textContent='No se pudo mostrar la imagen. Comprueba el enlace o elige otra portada.'};
   preview.src=remoteChoice.url;preview.style.display='block';
   document.getElementById('mcContribRemoteUrl').value=remoteChoice.url;
-  // Keep the optional rights field unselected unless the user chooses to declare a basis.
-  document.getElementById('mcContribNote').value='Fuente: '+remoteChoice.source+' · '+remoteChoice.url;
-  document.querySelector('.mc-contrib-upload').open=true;
-  status.textContent='Portada seleccionada. Verifica la edición y pulsa Añadir portada; intentaremos adjuntarla sin descarga manual.';
+  const sourceNote='Fuente: '+remoteChoice.source+' · '+remoteChoice.url;
+  if(owner||!noteField.value||noteField.value===lastSource)noteField.value=sourceNote;
+  lastSource=sourceNote;
+  if(!owner)message.textContent='Revisa los derechos y la justificación antes de enviar.';
+  showActions();
  }
  document.getElementById('mcContribUseUrl').onclick=async()=>{try{await chooseRemoteCover(document.getElementById('mcContribRemoteUrl').value.trim(),'URL aportada por el usuario')}catch(e){document.getElementById('mcContribRemoteStatus').textContent='No se pudo abrir la imagen. Prueba con otra portada.'}};
  document.getElementById('mcContribLookupResults').addEventListener('click',async ev=>{
-  const btn=ev.target.closest('[data-cover-choice]');
+  const btn=ev.target.closest('[data-cover-choice]')||ev.target.closest('.mc-contrib-result img')?.closest('.mc-contrib-result')?.querySelector('[data-cover-choice]');
   if(!btn)return;
   const i=Number(btn.dataset.coverChoice),item=window.mcCoverLookupResults?.[i];
   if(!item)return;
-  try{await chooseRemoteCover(item.url,item.source)}catch(e){document.getElementById('mcContribRemoteStatus').textContent='No se pudo abrir la imagen. Prueba con otra portada.'}
+  try{await chooseRemoteCover(item.url,item.source,btn,item.label)}catch(e){document.getElementById('mcContribRemoteStatus').textContent='No se pudo abrir la imagen. Prueba con otra portada.'}
  });
  if(session()?.user?.id==='0bcbe06d-263d-4ac1-a516-355d27d417f1'){
   const rightsField=document.getElementById('mcContribRights')?.closest('label');
@@ -118,7 +162,7 @@ window.mcProposeMasterCover=function(encoded){
   if(rightsField)rightsField.hidden=true;
   if(noteField)noteField.hidden=true;
   const notice=modal.querySelector('.mc-contrib-notice');
-  if(notice)notice.textContent='Adjunta una imagen JPG, PNG o WebP desde tu ordenador (máximo 5 MB) y pulsa Añadir portada. La publicación requiere que tengas autorización para compartirla.';
+  if(notice)notice.textContent='Elige una portada de la búsqueda o adjunta un archivo. Comprueba la edición y la autorización antes de publicar.';
   modal.querySelector('.mc-contrib-upload').open=true;
  }
  // Shared platform stylesheet owns this dialog's presentation. Avoid inline
@@ -186,14 +230,18 @@ window.mcProposeMasterCover=function(encoded){
    }
    const alternatives=lookupLinks.length?'<div class="mc-contrib-alternatives"><b>Fuentes para cómics sin ISBN</b><p class="mc-contrib-muted">Estas opciones abren una búsqueda de la edición identificada. No implican que exista una portada disponible ni autorizan copiarla.</p>'+lookupLinks.map(a=>'<a href="'+safe(a.url)+'" target="_blank" rel="noopener noreferrer">'+safe(a.label)+' ↗</a>').join('')+'</div>':'';
    if(!active())return;
-   box.innerHTML=results.length?'<div class="mc-contrib-resultgrid">'+results.slice(0,12).map((a,i)=>'<div class="mc-contrib-result"><img src="'+safe(a.url)+'" loading="lazy" referrerpolicy="no-referrer" alt="Portada candidata" onerror="this.style.display=\'none\'"><span><b>'+safe(a.label)+'</b><small>'+safe(a.source)+'</small><button type="button" class="btn primary" data-cover-choice="'+i+'">Elegir esta portada</button><a href="'+safe(a.link||a.url)+'" target="_blank" rel="noopener noreferrer">Ver fuente ↗</a></span></div>').join('')+'</div><p class="mc-contrib-muted">Selecciona la imagen y revisa que coincida con la editorial, la serie y el número. Después se enviará a la cola privada de revisión del Maestro.</p>':'<p class="mc-contrib-muted">No hay portada automática para esta ficha. Puedes pegar una URL directa de imagen o consultar las fuentes siguientes.</p>';
+   box.innerHTML=results.length?'<div class="mc-contrib-resultgrid">'+results.slice(0,12).map((a,i)=>'<div class="mc-contrib-result"><img src="'+safe(a.url)+'" loading="lazy" referrerpolicy="no-referrer" alt="Portada candidata" onerror="this.style.display=\'none\'"><span><b>'+safe(a.label)+'</b><small>'+safe(a.source)+'</small><button type="button" class="btn primary" data-cover-choice="'+i+'">Elegir esta portada</button><a href="'+safe(a.link||a.url)+'" target="_blank" rel="noopener noreferrer">Ver fuente ↗</a></span></div>').join('')+'</div><p class="mc-contrib-muted">Selecciona la imagen y revisa que coincida con la editorial, la serie y el número. Para confirmar, pulsa «'+actionText+'».</p>':'<p class="mc-contrib-muted">No hay portada automática para esta ficha. Puedes pegar una URL directa de imagen o consultar las fuentes siguientes.</p>';
    if(errors.length)box.innerHTML+='<p class="mc-contrib-muted">Puede que falten resultados. Vuelve a intentarlo más tarde.</p>';
    box.innerHTML+=alternatives;
   }catch(e){box.textContent='No se pudo completar la búsqueda. Vuelve a intentarlo.'}
   finally{button.disabled=false}
+
  };
 
- document.getElementById('mcContribSend').onclick=async()=>{
+ send.onclick=async()=>{
+ if(busy||done)return;
+ busy=true;send.disabled=true;contribFile.disabled=true;
+ try{
  const status=document.getElementById('mcContribStatus'),button=document.getElementById('mcContribSend');
  let file=document.getElementById('mcContribFile').files[0];
  const rights=document.getElementById('mcContribRights').value,note=document.getElementById('mcContribNote').value.trim();
@@ -228,15 +276,22 @@ window.mcProposeMasterCover=function(encoded){
    const result=await response.json().catch(()=>({}));
    if(!response.ok||!result.ok)throw Error([result.error||'No se pudo publicar la portada',result.code,result.detail].filter(Boolean).join(' · '));
    approved[identity_key]=result.cover_url;lastRead=Date.now();
-   const row=(typeof MCMasterUI!=='undefined'?MCMasterUI.activeIssueRows:[]).find(y=>String(y.id)===String(x.id));
+   const row=(typeof MCMasterUI!=='undefined'?MCMasterUI.activeIssueRows||[]:[]).find(y=>String(y.id)===String(x.id));
    if(row)row.coverUrl=result.cover_url;
+   x.coverUrl=result.cover_url;
+   if(typeof MCMasterUI!=='undefined')for(const entry of MCMasterUI.rows||[])if(x.id&&String(entry.id)===String(x.id))entry.coverUrl=result.cover_url;
    status.textContent='Portada publicada. Ya está disponible en el Maestro compartido.';
-   button.textContent='Publicada';return;
+   done=true;button.textContent='Publicada';return;
  }
  try{await checked(c.url+'/rest/v1/'+PROPOSALS,{method:'POST',headers:{...authHeaders(true),Prefer:'return=representation'},body:JSON.stringify({user_id:user.id,isbn:isbn||null,identity_key,bibliographic_identity:{publisher:x.publisher||'',series:x.catalogHeader||x.series||'',volume:x.volume||'',stage:x.stage||'',startYear:x.startYear||'',issueNr:x.issueNr||x.issue||'',publicationDate:x.publicationDate||'',master_id:x.id||''},title:x.title||x.catalogHeader||x.series||'',original_filename:file.name,private_path:path,rights_basis:rights,rights_note:note})})}
  catch(e){await fetch(c.url+'/storage/v1/object/master-contributions/'+path,{method:'DELETE',headers:authHeaders()}).catch(()=>{});throw e}
- status.textContent='Portada recibida para revisión. La publicación directa está reservada al administrador.';button.textContent='Enviada';
+ status.textContent='Portada recibida para revisión. La publicación directa está reservada al administrador.';done=true;button.textContent='Enviada';
  }catch(e){status.textContent='No se pudo enviar la portada. Comprueba tu conexión e inténtalo de nuevo.';button.disabled=false}
+ }finally{
+  busy=false;send.disabled=done;contribFile.disabled=done;
+  if(done)contribLookupSection.hidden=true;
+  if(send.isConnected)message.scrollIntoView({block:'nearest'});
+ }
  };
 };
 })();
