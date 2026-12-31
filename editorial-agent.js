@@ -34,6 +34,7 @@
   root.innerHTML=`<style>
   *{box-sizing:border-box}main{font:14px/1.5 system-ui;color:#e5f1ff;padding:clamp(12px,3vw,26px)}h2,h3,p{margin:0 0 8px}small,.sub{color:#aac2da}button,input,select{font:inherit;background:#102b42;color:inherit;padding:8px 11px;border:1px solid #315679;border-radius:8px;max-width:100%}button{cursor:pointer}button:hover,button.on{background:#1c5482}button.primary{background:#057362}button:disabled{opacity:.5;cursor:default}a{color:#79cfff}header,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between}.row{margin:10px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.stat,article,details{background:#0d2438;border:1px solid #1e405e;border-radius:12px;padding:12px}.stat b{display:block;font-size:23px;color:#72e6cd}article{display:flex;align-items:center;gap:12px;margin:7px 0;flex-wrap:wrap}article div{flex:1;min-width:150px;overflow-wrap:anywhere}img{width:55px;max-height:95px;object-fit:contain}label{display:block;color:#b5cbe1}label input:not([type=checkbox]){width:100%;display:block;color:white}.edit{grid-template-columns:repeat(auto-fit,minmax(min(270px,100%),1fr))}#msg{color:#ffd591}summary{cursor:pointer}form{padding:10px 0}#list{overflow-wrap:anywhere}button:focus-visible,input:focus-visible{outline:2px solid #7ae9df}
   [hidden]{display:none!important}.scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 6px;border-bottom:1px solid #26415b}td small{display:block}th{font-size:12px;color:#a8bed3}td button{font-size:13px;margin:2px}progress{width:115px;display:block;accent-color:#42dfbd}.live{color:#72e6cd}.warn{color:#ffc773}#tabs{border-bottom:1px solid #315679;padding:0 0 12px}#msg{position:sticky;top:0;background:#081827;z-index:2}#launchBox{padding:10px 14px;border:1px solid #315679;border-radius:12px;margin:12px 0}#launchBox input{flex:1}#stats{margin:12px 0}#launchBox h3{margin:0}#board h3{margin-top:16px}@media(max-width:670px){thead{display:none}tr{display:grid;grid-template-columns:1fr 1fr;border:1px solid #315679;margin-bottom:10px;padding:6px;border-radius:12px}td{border:0;padding:5px}td:last-child{grid-column:span 2}td[data-l]:before{display:block;content:attr(data-l);color:#aac2da;font-size:12px}table,tbody{display:block}}
+  #seriesPanel,.summary{padding:12px;border:1px solid #335571;background:#0d2438;border-radius:12px;margin:10px 0}.summary p{margin:5px 0}.seriesRows{max-height:40vh;overflow:auto}.seriesRows label{margin-top:5px}.seriesRows img{width:68px;max-height:105px}#seriesWork input[type=number]{width:90px}#seriesWork input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#36c6b3}#seriesPanel button{margin:3px 0}#seriesPanel .summary{border:0;padding:0}
   </style><main><header><div><small>ADMINISTRACIÓN PRIVADA</small><h2>Agente editorial</h2></div><button id="close">Cerrar ×</button></header>
   <div class="row" id="tabs"><button class="on" id="processTab">Procesos</button><button id="reviewTab">Revisión de fichas</button><button id="refresh" style="margin-left:auto">Actualizar</button></div>
   <p id="msg" role="status"></p><div id="board"><p id="status"></p><div id="stats" class="grid"></div><div class="scroll"><table><thead><tr><th>Editorial</th><th>Estado</th><th>Consultas resueltas</th><th>Por revisar</th><th>Con portada</th><th>Acciones</th></tr></thead><tbody id="processes"></tbody></table></div><small>El total de consultas puede crecer cuando se descubren páginas nuevas. Las incidencias quedan en Enlaces. ¹ Repeticiones de fichas de ECC y Panini agrupadas por URL. Solo se publica lo que apruebes.</small><h3>Seleccionar otra editorial</h3></div>
@@ -106,18 +107,174 @@
    const extras=await Promise.all([mcManualAdditions(),mcNovedadesArchive()]);
    let cursor_key='',cloud=[];for(;;){const part=await rpc('',{pub,code:'',cursor_key},'mc_master_catalog');cloud.push(...part);if(part.length<500)break;const next=part.at(-1)?.id;if(!next||next===cursor_key)throw Error('Catálogo incompleto');cursor_key=next}
    const list=mcMergeCatalog([...all,...extras.flat().filter(x=>canon(x.publisher)===canon(pub))],cloud);
+   const ids=new Set(list.map(x=>x.id));for(const x of cloud)if(x.id&&!ids.has(x.id)&&!list.some(y=>y.isbn&&y.isbn===x.isbn&&sameSeries(y,x)&&numberOf(y)===numberOf(x)))list.push(x);
    cache={pub,list};return list
   }
+  const numberOf=b=>String(b?.issueNr??b?.issue??'').trim().toLowerCase().replace(/^0+(?=\d)/,'');
+  const seriesOf=b=>norm(b?.catalogHeader||b?.series);
+  const sameSeries=(a,b)=>!!seriesOf(a)&&seriesOf(a)===seriesOf(b);
+  const sortNr=(a,b)=>a.localeCompare(b,'es',{numeric:true});
+  function ranges(nums){
+   const parts=[];let end;
+   for(const v of [...new Set(nums)].filter(Boolean).sort(sortNr)){
+    if(/^\d+$/.test(v)&&Number(v)===end+1)parts[parts.length-1]=parts.at(-1).split('–')[0]+'–'+v;
+    else parts.push(v);
+    end=/^\d+$/.test(v)?Number(v):NaN;
+   }
+   return parts.join(', ')||'ninguno';
+  }
   function matches(b){
-   const code=norm(b.isbn),s=norm(b.series),t=norm(b.title),n=norm(b.issueNr).replace(/^0+(?=\d)/,'');
-   return (cache?.list||[]).filter(x=>code&&code===norm(x.isbn)||x.sourceUrl&&x.sourceUrl===b.sourceUrl&&b.sourceUrl?.includes('/comic/')||t&&t===norm(x.title)||s===norm(x.catalogHeader||x.series)&&n===norm(x.issueNr||x.issue).replace(/^0+(?=\d)/,''))
+   const code=norm(b.isbn),s=seriesOf(b),n=numberOf(b),t=norm(b.title);
+   const all=cache?.list||[];
+   if(cache&&!cache.index){
+    cache.index=new Map();
+    for(const x of all)for(const key of [x.isbn?'c'+norm(x.isbn):'',x.sourceUrl?'u'+x.sourceUrl:'','n'+numberOf(x)]){
+     if(!key)continue;
+     if(!cache.index.has(key))cache.index.set(key,[]);
+     cache.index.get(key).push(x);
+    }
+   }
+   const pool=new Set(['c'+code,'u'+b.sourceUrl,'n'+n].flatMap(k=>cache?.index?.get(k)||[]));
+   return [...pool].filter(x=>code&&code===norm(x.isbn)||
+    x.sourceUrl&&x.sourceUrl===b.sourceUrl&&(!n||!numberOf(x)||numberOf(x)===n)||
+    (n&&numberOf(x)===n&&(s&&s===seriesOf(x)||t&&t===norm(x.title))));
+  }
+  function plan(b){
+   const hits=matches(b),same=hits.filter(x=>sameSeries(b,x)&&numberOf(b)===numberOf(x));
+   if(!seriesOf(b)||!numberOf(b)||!String(b.title||'').trim())return {kind:'check',label:'Faltan datos de la ficha'};
+   if(!hits.length)return {kind:'new',label:'Añadir nº '+numberOf(b)};
+   const x=same[0];
+   if(hits.length!==1||!x||!x.id||!/^[-a-zA-Z0-9_.:]{1,160}$/.test(x.id)||
+     ['volume','stage','startYear','edition','isbn','barcode','variant'].some(k=>x[k]&&x[k]!=='-1'&&(b[k]?norm(b[k])!==norm(x[k]):k==='variant'))||
+     (b.publicationDate&&x.publicationDate&&/^\d{4}-\d\d-\d\d$/.test(x.publicationDate)&&!x.publicationDate.endsWith('-00')&&b.publicationDate!==x.publicationDate))
+     return {kind:'check',label:'Revisar edición y posibles coincidencias'};
+   return {kind:'fill',target:x.id,match:x,label:'Completar nº '+numberOf(b)};
+  }
+  const inSeries=b=>(cache?.list||[]).filter(x=>sameSeries(b,x));
+  function advise(b){
+   const ready=plan(b),nums=inSeries(b).map(numberOf).filter(Boolean);
+   const summary=nums.length?'Ya hay '+new Set(nums).size+' números en el Maestro · '+ranges(nums):'No se ha encontrado esta cabecera en el Maestro de '+selected+'.';
+   if(!b.title&&ready.kind==='check'&&nums.includes(numberOf(b)))return '<div class="summary"><b>'+esc(b.series)+'</b><p>'+esc(summary)+'</p></div>';
+   return '<div class="summary"><b>'+esc(b.series)+' · '+esc(selected)+'</b><p>'+esc(summary)+'</p><strong class="'+(ready.kind==='check'?'warn':'live')+'">'+esc(ready.kind==='fill'?'El nº '+numberOf(b)+' ya existe. Completa la ficha para conservar lo que ya tiene.':ready.kind==='new'?'Falta el nº '+numberOf(b)+'. '+(nums.length?'Añádelo a esta colección.':'Crea su primera ficha.'):'Revisa las coincidencias antes de decidir. No se incluirá en el lote.')+'</strong></div>';
+  }
+  function collectionTools(b,initial){
+   const area=$('seriesPanel'),scope={pub:selected,series:b.series};
+   if(!area||!b.series)return;
+   const alive=()=>area.isConnected&&allowed()&&selected===scope.pub&&d.open;
+   let staging=initial,found=[],stop=false,checked=new Set();
+   const drawSummary=()=>{
+    const busyNumbers=new Set();
+    const master=inSeries(b),nums=master.map(numberOf);
+    const pending=staging.filter(r=>r.state==='revisar').sort((a,z)=>sortNr(numberOf(a.book),numberOf(z.book)));
+    for(const r of pending){
+     const n=numberOf(r.book);
+     r.plan=plan(r.book);
+     if(pending.filter(y=>numberOf(y.book)===n).length>1||!n||r.book.isbn&&!/^97[89]\d{10}$/.test(r.book.isbn)||r.book.publicationDate&&!/^\d{4}-\d\d-\d\d$/.test(r.book.publicationDate))
+      r.plan={kind:'check',label:'Revisar individualmente'};
+     if(r.plan.target&&busyNumbers.has(r.plan.target))r.plan={kind:'check',label:'Revisar destino'};
+     if(r.plan.target)busyNumbers.add(r.plan.target);
+    }
+    found=pending;
+    const count=k=>pending.filter(r=>r.plan.kind===k).length;
+    area.innerHTML='<div id="seriesAdvice">'+advise(b)+'</div><div class="row"><button type="button" id="seriesSearch">Buscar el resto de la colección</button><button type="button" id="seriesFill">Completar números existentes ('+count('fill')+')</button><button type="button" id="seriesNew">Incorporar números faltantes ('+count('new')+')</button><button type="button" id="seriesAll" class="primary">Revisar y publicar en bloque</button></div><p class="sub">Las acciones abren una revisión privada. '+count('check')+' fichas requieren revisión individual. Se usan las fichas guardadas, sin los cambios del formulario.</p><div id="seriesWork"></div>';
+    $('seriesSearch').onclick=()=>run(searchRest);
+    $('seriesFill').onclick=()=>review('fill');$('seriesNew').onclick=()=>review('new');$('seriesAll').onclick=()=>review('all');
+   };
+   async function load(){
+    const [data]=await Promise.all([rpc('series_review',scope),catalog(selected)]);
+    if(!alive())return;
+    staging=data;drawSummary();
+   }
+   function review(kind){
+    if(pending||!alive())return;
+    const list=found.filter(r=>kind==='all'||r.plan.kind===kind);
+    const work=$('seriesWork');
+    if(!list.length){work.innerHTML='<p>No hay propuestas de este tipo. Pulsa «Buscar el resto de la colección» para consultar otras fuentes.</p>';return}
+    work.innerHTML='<h3>'+esc(scope.series)+' · '+list.length+' propuestas</h3><p>Marca las fichas tras comprobar su edición. Solo se rellenan campos vacíos. Puedes seleccionar hasta 100 por lote.</p><div class="row"><button id="markSeries" type="button">Marcar hasta 100 compatibles</button><button type="button" id="clearSeries">Desmarcar</button></div><div class="seriesRows">'+list.map(({book:x,plan:p},i)=>{
+     const m=p.match,changes=['publicationDate','pages','isbn','barcode','writer','artist','authors','format','startYear','volume','edition'].filter(k=>x[k]&&(!m?.[k]||m[k]==='-1')).map(k=>x[k]);
+     return '<article><input type="checkbox" aria-label="Seleccionar nº '+esc(x.issueNr)+'" data-pick="'+i+'" '+(p.kind==='check'?'disabled':'')+'>'+preview(x.coverUrl)+'<div><b>'+esc(x.title)+'</b><br><span class="'+(p.kind==='check'?'warn':'live')+'">'+esc(p.label)+'</span><small style="display:block">'+esc(changes.join(' · '))+'</small>'+(m?'<small>Destino · '+esc([m.series||m.catalogHeader,m.issueNr,m.volume,m.startYear,m.edition,m.id].filter(Boolean).join(' · '))+'</small>':'')+(x.coverUrl&&!m?.coverUrl?'<label><input type="checkbox" data-art="'+i+'"> Incluir portada verificada</label>':'')+'</div>'+source(x.sourceUrl)+'</article>';
+    }).join('')+'</div><label><input type="checkbox" id="seriesRights"> He comprobado las portadas que he marcado y tengo permiso para compartirlas.</label><div class="row"><button id="doSeries" type="button" class="primary">Publicar selección</button><button id="cancelSeries" type="button">Cancelar</button></div><p id="seriesFeedback" role="status"></p>';
+    const boxes=[...work.querySelectorAll('[data-pick]:not(:disabled)')];
+    const chosen=()=>boxes.filter(c=>c.checked);
+    const recount=()=>{const n=chosen().length;$('doSeries').textContent='Publicar selección ('+n+')';$('doSeries').disabled=!n||n>100};
+    work.onchange=e=>{
+     const idx=e.target.dataset.art;
+     if(idx!=null&&e.target.checked)work.querySelector('[data-pick="'+idx+'"]').checked=true;
+     if(e.target.dataset.pick!=null&&!e.target.checked){const art=work.querySelector('[data-art="'+e.target.dataset.pick+'"]');if(art)art.checked=false}
+     recount();
+    };
+    $('markSeries').onclick=()=>{boxes.forEach((c,i)=>c.checked=i<100);work.querySelectorAll('[data-art]').forEach(a=>{if(!work.querySelector('[data-pick="'+a.dataset.art+'"]').checked)a.checked=false});recount()};
+    $('clearSeries').onclick=()=>{work.querySelectorAll('input').forEach(c=>c.checked=false);recount()};
+    $('cancelSeries').onclick=()=>{if(!pending)work.replaceChildren()};
+    recount();
+    $('doSeries').onclick=()=>run(async()=>{
+     const batch=chosen().map(c=>{const i=c.dataset.pick,r=list[i];return {url:r.url,original:r.book,target:r.plan.target||'',rights:!!work.querySelector('[data-art="'+i+'"]')?.checked}});
+     const covers=batch.filter(r=>r.rights).length,fill=batch.filter(r=>r.target).length;
+     if(covers&&!$('seriesRights').checked)throw Error('Confirma los permisos de las portadas seleccionadas.');
+     if(!batch.length||batch.length>100||!confirm(scope.pub+' · '+scope.series+'\n¿Publicar en el Maestro compartido? Se completarán '+fill+' fichas y se crearán '+(batch.length-fill)+'. Portadas seleccionadas: '+covers+'. Tu colección personal no cambiará.'))return;
+     const n=await rpc('series_publish',{...scope,rows:batch});
+     cache=null;if(typeof mcCatalogReads!=='undefined')mcCatalogReads.clear();if(typeof MCMasterUI!=='undefined')MCMasterUI.catalogTime=0;
+     if(!alive())return;
+     await refresh();msg(n+' fichas publicadas en el Maestro.');d.scrollTop=0;
+    });
+   }
+   async function searchRest(){
+    await load();if(!alive())return;
+    const known=new Set([...inSeries(b),...staging.map(r=>r.book)].map(numberOf));
+    const numbers=[...known].filter(v=>/^\d{1,5}$/.test(v)).map(Number);
+    const top=Math.max(0,...numbers);
+    const work=$('seriesWork');
+    work.innerHTML='<h3>Buscar números pendientes</h3><p>Ya se han cruzado el Maestro y la bandeja privada. Se consultarán GCD y las fuentes españolas disponibles por número. Los omitidos no se vuelven a importar.</p><div class="row"><label>Desde <input id="fromNr" type="number" min="0" max="99999" value="1"></label><label>Hasta <input id="toNr" type="number" min="0" max="99999" value="'+Math.min(99999,Math.max(1,top+1))+'"></label><button type="button" id="startNr">Buscar huecos</button><button type="button" hidden id="stopNr">Detener</button></div><p id="nrResult" role="status"></p>';
+    const info=$('nrResult');
+    function gaps(){
+     const lo=$('fromNr').valueAsNumber,hi=$('toNr').valueAsNumber;
+     if(!Number.isInteger(lo)||!Number.isInteger(hi)||lo<0||hi<lo||hi>99999)return [];
+     return Array.from({length:hi-lo+1},(_,i)=>String(lo+i)).filter(v=>!known.has(v)&&!checked.has(v));
+    }
+    function explain(){
+     const missing=gaps();
+     info.textContent='Propuestas para añadir al Maestro · '+ranges(found.filter(r=>r.plan.kind==='new').map(r=>numberOf(r.book)))+'. Sin ficha en las dos listas · '+ranges(missing)+'. Se consultan hasta 10 por tanda.';
+    }
+    $('fromNr').oninput=$('toNr').oninput=explain;explain();
+    $('stopNr').onclick=()=>stop=true;
+    $('startNr').onclick=()=>run(async()=>{
+     const todo=gaps().slice(0,10),books=[],errors=[];stop=false;
+     if(!todo.length){info.textContent='No hay huecos pendientes en el intervalo indicado. Comprueba los límites.';return}
+     $('stopNr').hidden=false;
+     for(const nr of todo){
+      if(!alive()||stop)break;
+      info.textContent='Buscando nº '+nr+' de '+scope.series+'…';
+      const query={publisher:scope.pub,series:scope.series,catalogHeader:scope.series,issueNr:nr,volume:b.volume||'',startYear:b.startYear||''};
+      const errorsBefore=errors.length;
+      const [gcd,es]=await Promise.all([mcGcdByNumber(query,errors),Promise.resolve().then(()=>window.mcSpanishSeries?.lookup(query,{},errors)).catch(()=>{errors.push('Serie')})]);
+      if(!alive())return;
+      const candidates=[...(es?.confirmed?[es.candidate]:[]),...gcd].filter(c=>c?.data&&numberOf(c.data)===nr&&sameSeries(c.data,b));
+      if(errors.length===errorsBefore||candidates.length)checked.add(nr);
+      if(!candidates.length)continue;
+      if(candidates.length>1&&!es?.confirmed){errors.push('Varias ediciones');continue}
+      const x=candidates[0].data,book={publisher:selected,series:b.series,issueNr:nr,title:x.title||b.series+' '+nr};
+      for(const k of ['writer','artist','sourceUrl','format','startYear','pages','volume','edition','coverUrl'])if(x[k]&&x[k]!=='-1')book[k]=String(x[k]);
+      if(!book.sourceUrl&&/^\d+$/.test(x.gcdId))book.sourceUrl='https://www.comics.org/issue/'+x.gcdId+'/';
+      if(/^\d{4}-\d\d-\d\d$/.test(x.publicationDate||'')&&!x.publicationDate.endsWith('-00'))book.publicationDate=x.publicationDate;
+      const code=mcBookCode(x);if(code)book.isbn=code;
+      books.push(book);
+     }
+     if(!alive())return;
+     const total=books.length?await rpc('import',{books}):0;
+     $('stopNr').hidden=true;
+     const report=total+' fichas nuevas en revisión privada.'+(errors.length?' Algunas consultas fallaron o dieron varias ediciones.':'');
+     if(total){await load();if(alive())$('seriesWork').textContent=report}
+     else info.textContent=report+' Quedan '+gaps().length+' números por consultar en el intervalo.';
+    });
+   }
+   drawSummary();
   }
   function view(m){
    display(false);mode=m;offset=0;$('browse').className=m==='master'?'on':'';$('books').className=m==='items'?'on':'';$('jobs').className=m==='jobs'?'on':'';
    $('stage').innerHTML=(m==='master'?['Todas','Sin portada','Sin ISBN']:m==='items'?['revisar','publicada','omitida']:['revisar','pendiente','consultando','leída']).map(x=>'<option>'+x+'</option>').join('');$('search').value='';return refresh()
   }
   function source(u){return url(u)?'<a target="_blank" rel="noopener noreferrer" href="'+url(u)+'">Ver fuente ↗</a>':''}
-  function preview(u){return url(u)&&/^https:\/\/(?:www\.ecceditorial\.com\/content\/productos|www\.normaeditorial\.com\/upload|www\.panini\.es\/media\/catalog\/product|covers\.openlibrary\.org\/b\/id)\//.test(u)?'<img loading="lazy" referrerpolicy="no-referrer" alt="Portada" src="'+url(u)+'">':''}
+  function preview(u){return url(u)&&/^https:\/\/(?:www\.ecceditorial\.com\/content\/productos|www\.normaeditorial\.com\/upload|www\.panini\.es\/media\/catalog\/product|covers\.openlibrary\.org\/b\/id|atomcomics\.net|tienda\.tomosygrapas\.com|files[0-9]*\.comics\.org|fichas\.universomarvel\.com|www\.tebeosfera\.com|d2pd4uvlyc8xm2\.cloudfront\.net)\//.test(u)?'<img loading="lazy" referrerpolicy="no-referrer" alt="Portada" src="'+url(u)+'">':''}
   async function refresh(){
    editing=false;display(false);$('directory').hidden=false;$('controls').hidden=false;$('pager').style.display='';$('list').replaceChildren();await counts();
    const pub=selected;
@@ -131,30 +288,37 @@
     if(mode==='items'&&rows.length)await catalog(pub);
    $('legend').textContent=mode==='jobs'?'Enlaces de '+selected+'. Filtra por estado para ver qué páginas ha leído el agente.':'Las coincidencias se calculan por ISBN, título, enlace o serie y número. Comprueba año y edición antes de unir fichas.';}
    $('list').innerHTML=rows.map((r,i)=>{
-    const b=r.book,hit=b&&mode!=='master'?matches(b):[],info=b?[b.series,'N.º '+b.issueNr,b.publicationDate,b.isbn,!b.coverUrl?'Sin portada':'',r.state==='revisar'?(hit.length?hit.length+' posibles coincidencias':'Sin coincidencia'):''].filter(Boolean).join(' · '):[r.kind,r.note||r.found+' fichas'].join(' · ');
-    return '<article>'+preview(b?.coverUrl)+'<div><strong>'+esc(b?.title||b?.catalogHeader||b?.series||r.label)+'</strong><br><small>'+esc(info)+'</small></div>'+source(b?b.sourceUrl:r.url)+(b?'<button data-i="'+i+'">'+(r.state==='base'?'Añadir a revisión':r.state==='revisar'?'Revisar':r.state==='omitida'?'Recuperar':'Ver ficha')+'</button>':r.state==='revisar'&&r.note!=='Catálogo alternativo'?'<button data-i="'+i+'">Reintentar</button>':'')+'</article>'
+    const b=r.book,info=b?[b.series,'N.º '+b.issueNr,b.publicationDate,b.isbn,!b.coverUrl?'Sin portada':'',r.state==='revisar'?plan(b).label:''].filter(Boolean).join(' · '):[r.kind,r.note||r.found+' fichas'].join(' · ');
+    return '<article>'+preview(b?.coverUrl)+'<div><strong>'+esc(b?.title||b?.catalogHeader||b?.series||r.label)+'</strong><br><small>'+esc(info)+'</small></div>'+source(b?b.sourceUrl:r.url)+(r.state==='base'&&b.series?'<button data-collection="'+i+'">Ver colección</button>':'')+(b?'<button data-i="'+i+'">'+(r.state==='base'?'Añadir a revisión':r.state==='revisar'?'Revisar':r.state==='omitida'?'Recuperar':'Ver ficha')+'</button>':r.state==='revisar'&&r.note!=='Catálogo alternativo'?'<button data-i="'+i+'">Reintentar</button>':'')+'</article>'
    }).join('')||'<p>No hay resultados en esta página.</p>';
    $('prev').disabled=!offset;$('next').disabled=rows.length<25;$('page').textContent='Página '+(1+offset/25);
    root.querySelectorAll('img').forEach(el=>el.onerror=()=>el.remove())
   }
-  function edit(r){
+  async function edit(r){
+   cache=null;await catalog(selected);
+   const initial=r.book.series?await rpc('series_review',{pub:selected,series:r.book.series}):[];
+   if(!d.open)return;d.scrollTop=0;
    editing=true;$('directory').hidden=true;$('controls').hidden=true;$('pager').style.display='none';
    const b=r.book,review=r.state==='revisar';
    const fields={title:'Título',series:'Cabecera',issueNr:'Número',volume:'Volumen',edition:'Edición',startYear:'Año de inicio',isbn:'ISBN-13',publicationDate:'Fecha de publicación',pages:'Páginas',format:'Formato',writer:'Guion',artist:'Dibujo',authors:'Autores',sourceUrl:'URL de la ficha',coverUrl:'URL de portada'};
-   $('list').innerHTML='<div class="row"><button id="back">← Volver</button>'+source(b.sourceUrl)+preview(b.coverUrl)+(review&&!b.isbn&&r.url.startsWith('https://www.ecceditorial.com/comic/')?'<button id="detail">Consultar ISBN en ECC</button><small>'+esc(r.detail||'')+'</small>':'')+'</div><h3>'+esc(b.title)+'</h3><form id="form"><div class="grid edit">'+Object.entries(fields).map(([k,label])=>'<label>'+label+'<input '+(!review?'readonly ':'')+(['title','series','issueNr'].includes(k)?'required ':'')+'name="'+k+'" maxlength="600" type="'+(k==='publicationDate'?'date':'text')+'" value="'+esc(b[k]||'')+'"></label>').join('')+'</div>'+(review?`
+   $('list').innerHTML='<div class="row"><button id="back">← Volver</button>'+source(b.sourceUrl)+preview(b.coverUrl)+(review&&!b.isbn&&r.url.startsWith('https://www.ecceditorial.com/comic/')?'<button id="detail">Consultar ISBN en ECC</button><small>'+esc(r.detail||'')+'</small>':'')+'</div><h3>'+esc(b.title)+'</h3><section id="seriesPanel"></section><form id="form"><div class="grid edit">'+Object.entries(fields).map(([k,label])=>'<label>'+label+'<input '+(!review?'readonly ':'')+(['title','series','issueNr'].includes(k)?'required ':'')+'name="'+k+'" maxlength="600" type="'+(k==='publicationDate'?'date':'text')+'" value="'+esc(b[k]||'')+'"></label>').join('')+'</div>'+(review?`
    <div class="row"><button id="enrich" type="button">Buscar datos y portada</button><small>Con ISBN · Google Books y Open Library. Sin ISBN · GCD por serie y número.</small></div><div id="proposals"></div>
    <p><label><input id="rights" type="checkbox"> Publicar también la portada. He verificado la imagen y el permiso para compartirla.</label></p>
    <h3>Destino en el Maestro</h3><div id="options"></div><p class="sub">Al completar una ficha se conservan los datos que ya tiene. Ninguna acción modifica tu colección.</p>
    <div class="row"><button class="primary" type="submit">Publicar en el Maestro compartido</button><button type="button" id="discard">Omitir</button></div>`:'')+'</form>';
    $('back').onclick=()=>run(refresh);
+   collectionTools(b,initial);
    if(!review)return;
    const f=$('form'),read=()=>Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));
    function targets(){
     const data=read(),possible=matches(data),code=norm(data.isbn);
+    const decision=plan({...data,barcode:b.barcode,stage:b.stage});
     const exact=possible.some(x=>code&&norm(x.isbn)===code||x.sourceUrl===data.sourceUrl&&data.sourceUrl.includes('/comic/'));
-    $('options').innerHTML='<select required id="target" aria-label="Destino"><option value="">Selecciona el destino</option>'+possible.map(x=>'<option value="'+esc(x.id)+'" '+(!x.id||code&&x.isbn&&norm(x.isbn)!==code?'disabled':'')+'>Completar · '+esc([x.title||x.series,x.issueNr,x.volume,x.publicationDate||x.startYear,x.edition,x.isbn,x.id].filter(Boolean).join(' · '))+'</option>').join('')+(exact?'':'<option value="+">Crear edición nueva</option>')+'</select>';
+    $('options').innerHTML=advise(data)+'<select required id="target" aria-label="Destino"><option value="">Selecciona el destino</option>'+possible.map(x=>'<option value="'+esc(x.id)+'" '+(!x.id||code&&x.isbn&&norm(x.isbn)!==code?'disabled':'')+'>Completar · '+esc([x.title||x.series,x.issueNr,x.volume,x.publicationDate||x.startYear,x.edition,x.isbn,x.id].filter(Boolean).join(' · '))+'</option>').join('')+(exact?'':'<option value="+">Crear edición nueva</option>')+'</select>';
+    if(decision.kind==='new')$('target').value='+';
+    if(decision.kind==='fill')$('target').value=decision.target;
    }
-   targets();f.oninput=e=>{if(['title','series','issueNr','isbn','sourceUrl'].includes(e.target.name))targets()};
+   targets();f.oninput=e=>{if(['title','series','issueNr','isbn','sourceUrl','volume','edition','startYear','publicationDate'].includes(e.target.name))targets()};
    $('enrich').onclick=()=>run(async()=>{
     const x={...read(),publisher:b.publisher},errors=[];x.isbn=norm(x.isbn);
     const found=x.isbn?await mcBookSources(x.isbn,errors):(await mcGcdByNumber(x,errors)).map(c=>({...c.data,source:'GCD'}));
@@ -185,14 +349,14 @@
     await refresh();msg('Ficha publicada en el Maestro.')
    })};
   }
-  $('list').onclick=e=>{const i=e.target.dataset.i;if(i==null)return;const r=rows[i];run(async()=>{
+  $('list').onclick=e=>{const group=e.target.dataset.collection;if(group!=null)return run(()=>edit(rows[group]));const i=e.target.dataset.i;if(i==null)return;const r=rows[i];run(async()=>{
     if(r.state==='base'){
      const x=r.book,b={publisher:selected,series:x.catalogHeader||x.series,issueNr:String(x.issueNr||x.issue||'1'),title:x.title||x.catalogHeader||x.series};
      for(const k of ['isbn','publicationDate','volume','edition','format','authors','artist','writer','startYear','pages','sourceUrl','coverUrl'])if(x[k]&&x[k]!=='-1')b[k]=String(x[k]);
      if(!/^\d{4}-\d{2}-\d{2}$/.test(b.publicationDate||''))delete b.publicationDate;
      const n=await rpc('import',{books:[b]});await counts();msg(n?'Ficha añadida a la bandeja privada. Entra en Fichas para revisarla.':'La ficha ya estaba registrada.');return
     }
-    if(!r.book||r.state==='omitida'){await rpc(r.book?'restore':'retry',{url:r.url});await refresh()}else edit(r)
+    if(!r.book||r.state==='omitida'){await rpc(r.book?'restore':'retry',{url:r.url});await refresh()}else await edit(r)
   })};
   $('books').onclick=()=>run(()=>view('items'));$('jobs').onclick=()=>run(()=>view('jobs'));
   $('prev').onclick=()=>run(()=>{offset=Math.max(0,offset-25);return refresh()});$('next').onclick=()=>run(()=>{offset+=25;return refresh()});
