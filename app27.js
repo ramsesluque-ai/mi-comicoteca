@@ -135,6 +135,7 @@
 
   window.mcLookupEdition=async function(x,{overlay=null,active=()=>true,menu=false,batch=false,context={}}={}){
       const sourceErrors=[];
+      const privateRows=batch||typeof mcRecoveryPrivate!=='function'?Promise.resolve([]):mcRecoveryPrivate(x,sourceErrors);
       const spanish=window.mcSpanishSeries?.lookup(x,context,sourceErrors);
       const zero=issue(x.issueNr??x.issue)==='0';
       let base=await BASE_SEARCH(x,true,context),list=(base||[]).filter(hasCover),rows=[];
@@ -187,7 +188,10 @@
       }
       const enriched=await mcEnrichEditions(x,list||[],errors,{cache:context.gcdCache,batch:!!found&&batch});
       if(!active())return;
-      return {zero,enriched,errors};
+      const pending=await privateRows;
+      if(!active())return;
+      for(const c of pending)if(!enriched.some(v=>mcSameBook(v.data,c.data)&&v.data.coverUrl&&v.data.title&&v.data.pages))enriched.push(c);
+      return {zero,enriched,errors:[...new Set([...errors,...sourceErrors])]};
   };
 
   let request=0;
