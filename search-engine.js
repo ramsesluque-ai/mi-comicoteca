@@ -102,7 +102,7 @@ function mcJoinEdition(a,b){
  }
  return out;
 }
-function mcSEFromRow(x,r,overrides){const code=mcSECode(r.isbn||r.barcode||''),o=overrides[code]||{},covers=mcSEMergeCovers(o.coverUrl,r.coverUrl);let score=3000;if(code&&code===mcSECode(x.isbn||''))score+=9000;if(mcSEIssueExact(x.issueNr??x.issue??'',r.issueNr??r.issue??''))score+=3000;if(mcSESeriesScore(x.catalogHeader||x.series||'',r.catalogHeader||r.series||'')>.9)score+=1500;if(x.startYear&&String(x.startYear)===String(r.startYear||''))score+=600;if(x.volume&&String(x.volume)===String(r.volume||''))score+=300;if(covers.length)score+=2000;return mcSECandidate(o.source?('Maestro España · '+o.source):'Maestro España',{...mcExtraBibliography(r),...mcExtraBibliography(o),...mcCredits(r,o),gcdId:mcGcdId(r),title:o.title||r.title||'',publisher:o.publisher||r.publisher||x.publisher||'',publicationDate:mcSEBibliographic(o.publicationDate||r.publicationDate),pages:mcSEBibliographic(o.pages||r.pages),isbn:mcSEBibliographic(o.isbn||r.isbn),series:o.series||r.catalogHeader||r.series||x.catalogHeader||x.series||'',issueNr:o.issueNr??r.issueNr??r.issue??'',volume:r.volume||'',stage:r.stage||'',startYear:r.startYear||'',format:r.format||'',color:r.color||'',coverUrl:covers[0]||'',coverUrls:covers,sourceUrl:o.sourceUrl||''},score,covers)}
+function mcSEFromRow(x,r,overrides){const code=mcSECode(r.isbn||r.barcode||''),o=overrides[code]||{},covers=mcSEMergeCovers(o.coverUrl,r.coverUrl);let score=3000;if(code&&code===mcSECode(x.isbn||''))score+=9000;if(mcSEIssueExact(x.issueNr??x.issue??'',r.issueNr??r.issue??''))score+=3000;if(mcSESeriesScore(x.catalogHeader||x.series||'',r.catalogHeader||r.series||'')>.9)score+=1500;if(x.startYear&&String(x.startYear)===String(r.startYear||''))score+=600;if(x.volume&&String(x.volume)===String(r.volume||''))score+=300;if(covers.length)score+=2000;return mcSECandidate(o.source?('Maestro España · '+o.source):'Maestro España',{...mcExtraBibliography(r),...mcExtraBibliography(o),...mcCredits(r,o),gcdId:mcGcdId(r),title:o.title||r.title||'',publisher:o.publisher||r.publisher||x.publisher||'',publicationDate:mcSEBibliographic(o.publicationDate||r.publicationDate),pages:mcSEBibliographic(o.pages||r.pages),isbn:mcSEBibliographic(o.isbn||r.isbn),series:o.series||r.catalogHeader||r.series||x.catalogHeader||x.series||'',issueNr:o.issueNr??r.issueNr??r.issue??'',volume:r.volume||'',stage:r.stage||'',startYear:r.startYear||'',format:r.format||'',color:r.color||'',coverUrl:covers[0]||'',coverUrls:covers,sourceUrl:o.sourceUrl||r.sourceUrl||'',barcode:r.barcode||r.ean||r.upc||'',edition:o.edition||r.edition||''},score,covers)}
 function mcSEValid(x,c,needCover=true){const d=c?.data||{},wanted=mcSEIssue(x.issueNr??x.issue??''),code=mcSECode(x.isbn||'');if(wanted&&!/^(único|unico)$/i.test(wanted)&&d.issueNr&&!mcSEIssueExact(wanted,d.issueNr))return false;if(code&&d.isbn&&mcSECode(d.isbn)!==code&&!mcSameBook(x,d))return false;const q=x.catalogHeader||x.series||'',s=d.series||q;if(q&&s&&mcSESeriesScore(q,s)<0.55&&!(code&&mcSECode(d.isbn)===code))return false;if(x.publisher&&d.publisher&&!mcSEPubCompatible(x.publisher,d.publisher))return false;if(needCover&&!d.coverUrl)return false;return!!(d.title||d.series||d.isbn||d.publisher)}
 function mcSESort(x,a,b){return Number(b.score||0)-Number(a.score||0)}
 
@@ -150,7 +150,10 @@ function mcMergeCatalog(rows,books){
  out.forEach(remember);
  for(const b of books){
   let i=ids.get(b.id);
-  if(i==null&&b.isbn)i=codes.get(mcSECode(b.isbn));
+  if(i==null&&b.isbn){
+   const byCode=codes.get(mcSECode(b.isbn));
+   if(byCode!=null&&!mcDifferentIssue(out[byCode],b)&&!mcSharedIssueCodes.has(mcBookCode(b)))i=byCode;
+  }
   if(i==null)i=keys.get(key(b));
   if(i==null){remember(b,out.length);out.push(b);continue}
   if(i<0)continue;
@@ -234,16 +237,107 @@ async function mcBatchCache(rows){
  }catch{}
  return null;
 }
+
+// Shared recovery for the editor, cover searches, selections and scanner.
+let mcRecoveryShelf;
+// Publisher identifiers reused across issues. Also detect new collisions at read time.
+const mcSharedIssueCodes=new Set(['8485604172','8439502834','8485475011','848560427X','8485604261','9788416475193','9788416711291'].map(id=>mcBookCode({isbn:id})));
+function mcRememberIssues(rows){
+ const seen=new Map();
+ for(const r of rows){
+   if(!r.isbn)continue;
+   const code=mcBookCode(r),n=mcSEIssue(r.issueNr??r.issue);
+   if(!code||!n)continue;
+   if(seen.has(code)&&seen.get(code)!==n)mcSharedIssueCodes.add(code);
+   seen.set(code,n);
+ }
+}
+function mcDifferentIssue(a,b){
+ const n=mcSEIssue(a.issueNr??a.issue),m=mcSEIssue(b.issueNr??b.issue);
+ return !!(n&&m&&n!==m);
+}
+function mcRecoveryKey(s){return String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'')}
+async function mcRecoveryRows(x,codes=[]){
+ if(!mcRecoveryShelf||mcRecoveryShelf.until<Date.now()){
+  const build=async()=>{
+   const groups=await Promise.allSettled([
+    Promise.resolve().then(()=>mcManualAdditions()),Promise.resolve().then(()=>mcNovedadesArchive()),
+    fetch('novedades-editoriales.json',{signal:AbortSignal.timeout(4500)}).then(r=>r.json()).then(j=>j.items)
+   ]);
+   const map=new Map();
+   for(const g of groups)for(const r of Array.isArray(g.value)?g.value:[]){
+    if(!r?.publisher||!(r.series||r.catalogHeader||r.title))continue;
+    const keys=['isbn','barcode','ean','upc'].flatMap(k=>mcScanFieldCodes(r[k])).map(c=>'c'+c);
+    for(const n of [r.catalogHeader,r.series,r.title])if(n)keys.push('s'+mcRecoveryKey(n));
+    for(const k of new Set(keys)){if(!map.has(k))map.set(k,[]);map.get(k).push(r)}
+   }
+   return map;
+  };
+  mcRecoveryShelf={until:Date.now()+60000,promise:build()};
+ }
+ const map=await mcRecoveryShelf.promise;
+ const keys=codes.length?codes.map(c=>'c'+c):[x.catalogHeader,x.series,x.title].filter(Boolean).map(n=>'s'+mcRecoveryKey(n));
+ return [...new Set(keys.flatMap(k=>map.get(k)||[]))].filter(r=>{
+   if(codes.length)return mcScanExact(r,codes);
+   const num=mcSEIssue(x.issueNr??x.issue);
+   return !!x.publisher&&mcSEPubCompatible(x.publisher,r.publisher)&&
+     (num?mcSEIssueExact(num,r.issueNr??r.issue):!mcSEIssue(r.issueNr??r.issue));
+ });
+}
+async function mcRecoveryPrivate(x,errors){
+ if(typeof MC_ACCOUNT_ID!=='string'||MC_ACCOUNT_ID!=='0bcbe06d-263d-4ac1-a516-355d27d417f1')return [];
+ const cfg=window.MI_COMICOTECA_CLOUD,code=mcBookCode(x),q=x.catalogHeader||x.series||x.title||'',number=mcSEIssue(x.issueNr??x.issue);
+ if(!cfg?.url||(!code&&(!x.publisher||!q||x.barcode||x.isbn)))return [];
+ try{
+  for(const storage of [localStorage,sessionStorage]){
+   const auth=JSON.parse(storage.getItem('mc_supabase_session_v1')||'null');
+   if(!auth?.access_token||auth.user?.id!==MC_ACCOUNT_ID)continue;
+   const res=await fetch(cfg.url+'/rest/v1/rpc/mc_editorial_agent',{method:'POST',
+    headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+auth.access_token,'Content-Type':'application/json'},
+    body:JSON.stringify({op:'recovery',args:{code,q,number}}),signal:AbortSignal.timeout(4200)});
+   if(!res.ok)throw Error();
+   const rows=await res.json();
+   if(MC_ACCOUNT_ID!==auth.user.id)return [];
+   return rows.filter(r=>(code?mcBookCode(r)===code:mcRecoveryKey(q)===mcRecoveryKey(r.series)&&
+     (number?mcSEIssueExact(number,r.issueNr):!r.issueNr))&&mcSEPubCompatible(x.publisher,r.publisher)&&
+     (!number||!r.issueNr||mcSEIssueExact(number,r.issueNr))&&
+     ['volume','stage','startYear','edition'].every(k=>!x[k]||!r[k]||mcSENorm(x[k])===mcSENorm(r[k])))
+     .map(r=>mcSECandidate('Agente privado · verificar edición',mcScanClean(r)));
+  }
+ }catch{errors.push('Agente editorial')}
+ return [];
+}
+const mcRecoveryImages=new Map();
+async function mcRecoveryCover(code,skipSpain=false){
+ const key=code+':'+skipSpain;
+ if(mcRecoveryImages.get(key)?.until>Date.now())return mcRecoveryImages.get(key).task;
+ const urls=[['Open Library','https://covers.openlibrary.org/b/isbn/'+code+'-L.jpg?default=false']];
+ if(!skipSpain)urls.push(['Casa del Libro',mcSpanishImage(code)],['Ifara Libros','https://ifaralibros.es/wp-content/uploads/'+code+'.jpg']);
+ const task=Promise.any(urls.map(async ([name,url])=>{
+   const cover=await mcLoadCover(url);
+   if(!cover)throw Error();
+   return [cover,name];
+ })).catch(()=>[]);
+ if(mcRecoveryImages.size>=200)mcRecoveryImages.delete(mcRecoveryImages.keys().next().value);
+ mcRecoveryImages.set(key,{task,until:Date.now()+180000});
+ return task;
+}
+
 async function mcSEStaticMaster(x,context={}){
-  const idx=await mcSEMasterIndex().catch(()=>({})),over=await mcSEOverrides().catch(()=>({})),code=mcSECode(x.isbn||''),paths=[];
-  if(code){const refs=(await mcSEIsbnIndex().catch(()=>({})))[code]||[];for(const ref of refs)if(ref?.[0])paths.push(ref[0])}
+  const idx=await mcSEMasterIndex().catch(()=>({})),over=await mcSEOverrides().catch(()=>({})),codes=mcScanCodes(x.isbn||x.barcode||x.ean||x.upc),code=mcScanISBN(codes)||codes[0]||mcSECode(x.isbn||''),paths=[];
+  if(code){const index=await mcSEIsbnIndex().catch(()=>({})),refs=[...new Set([code,...codes])].flatMap(k=>index[k]||[]);for(const ref of refs)if(ref?.[0])paths.push(ref[0])}
   if(!paths.length&&x.publisher){for(const p of mcSEPublisherMeta(idx,x.publisher))paths.push(...(p.chunks||[]))}
   const groupKey=JSON.stringify([paths,x.publisher||'',code]);
   const prior=context.publisherBatch?.key===groupKey?context.publisherBatch:null;
   const pub=mcSECanonPub(x.publisher)==='Planeta / DeAgostini'?'Planeta / DeAgostini':x.publisher||'';
-  const rows=prior?.rows||mcMergeCatalog(...await Promise.all([
-    paths.length?mcSEChunks(paths).catch(()=>[]):[],(pub||code)?mcCatalogBooks(pub,code):[]
-  ]));
+  const rows=prior?.rows||await (async()=>{
+    const [staticRows,online]=await Promise.all([
+      paths.length?mcSEChunks([...new Set(paths)]).catch(()=>[]):[],
+      code?Promise.all([...new Set([code,...codes])].map(k=>mcCatalogBooks('',k))).then(a=>a.flat()):pub?mcCatalogBooks(pub):[]
+    ]);
+    if(codes.length)mcRememberIssues([...staticRows,...online]);
+    return mcMergeCatalog(staticRows,online);
+  })();
   // Shared Maestro covers live outside the static publisher JSON. Resolve them
   // against the exact issue key, never against a series-level cover.
   let shared={};
@@ -277,18 +371,24 @@ async function mcSEStaticMaster(x,context={}){
     }
   }
   const out=[];
-  for(let i=0;i<rows.length;i++){
-    const r=rows[i],full=enriched[i]||r;
-    if(!mcSERowMatch(x,r))continue;
+  const extra=await mcRecoveryRows(x,codes).catch(()=>[]);
+  let upgraded=extra;
+  if(extra.length&&typeof mcMasterEnrichRows==='function')try{upgraded=await mcMasterEnrichRows(extra)}catch{}
+  for(let i=0;i<rows.length+extra.length;i++){
+    const r=rows[i]||extra[i-rows.length],full=enriched[i]||upgraded[i-rows.length]||r;
+    if(codes.length&&(!mcScanExact(r,codes)||mcDifferentIssue(x,r)))continue;
+    if(!mcSERowMatch(x,r)&&!(codes.length&&mcScanExact(r,codes)&&mcSEPubCompatible(x.publisher,r.publisher)))continue;
+    if(mcSharedIssueCodes.has(mcScanISBN(codes))&&x.publisher&&r.publisher&&!mcSEPubCompatible(x.publisher,r.publisher))continue;
     // Never attach a cover from a different volume or starting year.
     if(x.volume&&r.volume&&mcSENorm(x.volume)!==mcSENorm(r.volume))continue;
     if(x.startYear&&r.startYear&&String(x.startYear)!==String(r.startYear))continue;
-    const candidate=mcSEFromRow(x,full,over);
+    const sharedCode=mcSharedIssueCodes.has(mcBookCode(r));
+    const candidate=mcSEFromRow(x,sharedCode?r:full,sharedCode?{}:over);
     if(r.creditSource&&r.bookStories?.length&&r.id==='gcd_'+mcGcdId(r))candidate.data.documentedMaster=true;
     const key=typeof window.mcMasterCoverKey==='function'?window.mcMasterCoverKey(r):'';
     const fullKey=typeof window.mcMasterCoverKey==='function'?window.mcMasterCoverKey(full):'';
     const sharedUrl=String(shared[fullKey]||shared[key]||'').trim();
-    const urls=mcSEMergeCovers(sharedUrl,full.coverUrl,candidate.data.coverUrls);
+    const urls=mcSEMergeCovers(sharedUrl,sharedCode?r.coverUrl:full.coverUrl,candidate.data.coverUrls);
     if(urls.length){
       candidate.data.coverUrls=urls;
       candidate.data.coverUrl=urls[0];
@@ -298,12 +398,12 @@ async function mcSEStaticMaster(x,context={}){
     out.push(candidate);
   }
   /* Un override por ISBN es un registro verificado aunque el índice base todavía no lo localice. */
-  if(code&&over[code]&&!out.some(c=>mcSECode(c.data?.isbn)===code)){const o=over[code];out.push(mcSECandidate('Maestro España · '+(o.source||'Enriquecido'),{...o,series:o.series||x.catalogHeader||x.series||'',issueNr:o.issueNr||x.issueNr||x.issue||'',coverUrls:[o.coverUrl].filter(Boolean)},15000,[o.coverUrl]))}
+  if(code&&!mcSharedIssueCodes.has(mcBookCode(x))&&over[code]&&!out.some(c=>mcSECode(c.data?.isbn)===code)){const o=over[code];out.push(mcSECandidate('Maestro España · '+(o.source||'Enriquecido'),{...o,series:o.series||x.catalogHeader||x.series||'',issueNr:o.issueNr||x.issueNr||x.issue||'',coverUrls:[o.coverUrl].filter(Boolean)},15000,[o.coverUrl]))}
   return out;
 }
 async function mcSELocalOverlay(x,context={}){const rows=await (context.local ||= allStore('master').catch(()=>[])),out=[];for(const r of rows){if(!mcSERowMatch(x,r))continue;const covers=mcSEMergeCovers(r.coverUrl);let score=4500;if(String(r.source||'').toLowerCase().includes('tebeosfera'))score+=6000;if(covers.length)score+=1500;out.push(mcSECandidate(r.source||'Maestro local',{title:r.title||'',publisher:r.publisher||'',publicationDate:r.publicationDate||'',pages:r.pages||'',isbn:r.isbn||'',series:r.catalogHeader||r.series||'',issueNr:r.issueNr??r.issue??'',volume:r.volume||'',stage:r.stage||'',startYear:r.startYear||'',format:r.format||'',...mcExtraBibliography(r),...mcCredits(r),gcdId:mcGcdId(r)},score,covers))}return out}
 async function mcSESearch(x,includeWithoutCover=false,context={}){
-  const wanted=mcSEIssue(x.issueNr??x.issue??''),code=mcSECode(x.isbn||'');if(!wanted&&!code&&!String(x.title||x.catalogHeader||x.series||'').trim())return[];
+  const wanted=mcSEIssue(x.issueNr??x.issue??''),code=mcSECode(x.isbn||'');if(!wanted&&!code&&!x.barcode&&!x.ean&&!x.upc&&!String(x.title||x.catalogHeader||x.series||'').trim())return[];
   const [local,master]=await Promise.all([mcSELocalOverlay(x,context).catch(()=>[]),mcSEStaticMaster(x,context).catch(()=>[])]),all=[...local,...master],complete=[],dataOnly=[];
   for(const c of all.sort((a,b)=>mcSESort(x,a,b))){
     if(!mcSEValid(x,c,false))continue;
@@ -480,6 +580,16 @@ async function mcBookSources(isbn,errors){
      }
    }catch(e){errors.push(mcSourceFailure(source,e,errors))}
  }));
+ if(!books.length&&/^97[89]\d{10}$/.test(isbn)){
+   try{
+    const b=await mcScanJSON('https://openlibrary.org/isbn/'+isbn+'.json');
+    if(b.title&&[...(b.isbn_13||[]),...(b.isbn_10||[])].some(id=>mcBookCode({isbn:id})===isbn)){
+      const cover=(b.covers||[]).find(id=>Number.isSafeInteger(id)&&id>0);
+      books.push({source:'Open Library · edición',isbn,title:b.title,subtitle:b.subtitle,publisher:b.publishers?.[0],
+       pages:b.number_of_pages,publicationDate:b.publish_date,coverUrl:cover?'https://covers.openlibrary.org/b/id/'+cover+'-L.jpg?default=false':''});
+    }
+   }catch(e){if(e.status!==404)errors.push('Open Library')}
+ }
  return books.sort((a,b)=>a.source==='Open Library'?-1:1);
 }
 function mcSpanishImage(isbn){
@@ -608,9 +718,9 @@ async function mcGcdCover(url){
 async function mcLoadCover(url){
  if(typeof Image==='undefined')return '';
  return new Promise(resolve=>{
-   const img=new Image(),timer=setTimeout(()=>resolve(''),8500);
+   const img=new Image(),timer=setTimeout(()=>resolve(''),4800);
    img.referrerPolicy='no-referrer';
-   img.onload=()=>{clearTimeout(timer);resolve(img.naturalWidth>80?url:'')};
+   img.onload=()=>{clearTimeout(timer);resolve(img.naturalWidth>80&&img.naturalHeight>100?url:'')};
    img.onerror=()=>{clearTimeout(timer);resolve('')};
    img.src=url;
  });
@@ -632,7 +742,8 @@ async function mcIssueCredits(id,errors,cache){
 }
 // Only pass public edition identifiers to remote catalogues. Never mutate stored rows.
 async function mcEnrichEditions(x,list,errors,{batch=false,cache=null}={}){
- const isbn=mcBookCode(x);
+ mcRememberIssues(list.map(c=>c.data));
+ const isbn=mcSharedIssueCodes.has(mcBookCode(x))?'':mcBookCode(x);
  list=list.map(c=>mcReviewedEdition(c));
  const pending=list.filter(c=>!c.reviewed);
  const ids=[...new Set(pending.map(c=>mcGcdId(c.data)).filter(Boolean))].slice(0,4);
@@ -642,7 +753,7 @@ async function mcEnrichEditions(x,list,errors,{batch=false,cache=null}={}){
    (!list.length||pending.some(c=>!mcBookCode(c.data)&&(!c.data.coverUrl||!c.data.writer||!c.data.artist)));
  const suggestions=discover?mcTitleBooks(q,errors):Promise.resolve([]);
  await Promise.all([...ids.map(async id=>issues[id]=await mcIssueCredits(id,errors,cache)),
-   ...codes.map(async code=>books[code]=await mcBookSources(code,errors))]);
+   ...codes.filter(k=>!mcSharedIssueCodes.has(k)).map(async code=>books[code]=await mcBookSources(code,errors))]);
  const out=await Promise.all(list.map(async c=>{
    const d={...c.data},issue=issues[mcGcdId(d)],roles=issue?.roles,sources=[c.source];
    if(roles&&Object.keys(roles).length)sources.push('GCD');
@@ -692,29 +803,24 @@ async function mcEnrichEditions(x,list,errors,{batch=false,cache=null}={}){
      match.source+=' · '+b.source;
    }
  }
- // Probe missing covers only by a validated Spanish ISBN, never by title.
- if(!batch){
-   if(q&&!out.length&&/^97884[0-9]{8}$/.test(isbn)){
-     const coverUrl=await mcLoadCover(mcSpanishImage(isbn));
-     if(coverUrl)out.push(mcSECandidate('Casa del Libro · solo portada · verificar edición',{isbn,coverUrl}));
-   }
-   const probes=new Map();
-   await Promise.all(out.map(async c=>{
-     const d=c.data,code=mcBookCode(d);
-     if(d.coverKey||d.coverUrl||!/^97884[0-9]{8}$/.test(code))return;
-     if(!probes.has(code)&&probes.size<3)probes.set(code,(async()=>{
-       const primary=await mcLoadCover(mcSpanishImage(code));
-       if(primary)return [primary,'Casa del Libro'];
-       return [await mcLoadCover('https://ifaralibros.es/wp-content/uploads/'+code+'.jpg'),'Ifara Libros'];
-     })());
-     const [cover,provider]=await probes.get(code)||[];
-     if(cover){
-       d.coverUrl=cover;
-       d.coverUrls=mcSEMergeCovers(cover,d.coverUrls||[]);
-       c.source+=' · '+provider;
-     }
-   }));
+ // Verify alternative images only against validated edition identifiers.
+ const probes=new Set();
+ if(!out.length&&isbn&&!batch){
+   const [coverUrl,name]=await mcRecoveryCover(isbn);
+   if(coverUrl)out.push(mcSECandidate(name+' · solo portada · verificar edición',{isbn,coverUrl}));
  }
+ await Promise.all(out.map(async c=>{
+   const d=c.data,code=mcBookCode(d);
+   if(!code||mcSharedIssueCodes.has(code)||d.coverKey||(batch&&d.coverUrl)||(!probes.has(code)&&probes.size>=3))return;
+   probes.add(code);
+   if(d.coverUrl&&(!/^https:\/\//.test(d.coverUrl)||await mcLoadCover(d.coverUrl)))return;
+   const [cover,name]=await mcRecoveryCover(code);
+   if(cover){
+     d.coverUrl=cover;
+     d.coverUrls=mcSEMergeCovers(cover,d.coverUrls||[]);
+     c.source+=' · '+name;
+   }
+ }));
  return out;
 }
 
@@ -772,7 +878,7 @@ async function mcGcdRequest(query,cache=null){
 
 function mcSameBook(x,d){
  const isbn=mcBookCode(x);
- return !!isbn&&isbn===mcBookCode(d);
+ return !!isbn&&isbn===mcBookCode(d)&&!mcDifferentIssue(x,d);
 }
 function mcUnnumbered(v){
  return /^(?:\[nn\]|nn|s\/n|sin numerar|sin numeración|(?:(?:tomo|número|numero) )?[uú]nico)$/i.test(String(v??'').trim());
