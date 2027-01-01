@@ -212,6 +212,18 @@ async function lookupScanISBN(){
    if(results[i])results[i]={...results[i],row:data,source};
    else add(data,source);
  });
+ // Additional series lookups require the same validated code, never just a matching title.
+ if(query.isbn&&window.mcSpanishSeries?.lookup){
+  const missing=results.filter(item=>!item.personal&&!item.row.coverKey&&!item.row.coverUrl&&
+    item.row.publisher&&item.row.issueNr&&mcBookCode(item.row)===query.isbn).slice(0,2);
+  await Promise.all(missing.map(async item=>{
+   try{
+    const hit=await window.mcSpanishSeries.lookup(item.row,{},errors),d=hit?.candidate?.data;
+    if(!live()||!hit?.confirmed||!d?.coverUrl||mcBookCode(d)!==query.isbn||!mcSEIssueExact(d.issueNr,item.row.issueNr))return;
+    item.row=mcJoinEdition(item.row,d);item.source+=' · '+hit.candidate.source;
+   }catch{errors.push('Catálogo de series')}
+  }));
+ }
  for(const c of await agent)add(c.data,c.source);
  if(!live())return;
  mcScanResults=results;
