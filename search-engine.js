@@ -239,6 +239,70 @@ async function mcBatchCache(rows){
 }
 
 // Shared recovery for the editor, cover searches, selections and scanner.
+
+// Edition-level references checked against the individual records, including nonstandard filenames.
+const mcTebeoEditions=(()=>{
+ const magos=[
+ "_/1/magos_del_humor_bruguera_1971_1.jpg",
+ "_/2/magos_del_humor_bruguera_1971_2.jpg",
+ "_/3/magos_del_humor_bruguera_1971_3.jpg",
+ "_/4/magos_del_humor_bruguera_1971_4.jpg",
+ "_/5/magos_del_humor_bruguera_1971_5.jpg",
+ "_/6/magos_del_humor_bruguera_1971_6.jpg",
+ "_/7/magos_del_humor_bruguera_1971_7.jpg",
+ "_/8/magos_del_humor_bruguera_1971_8.jpg",
+ "_/9/magos_del_humor_bruguera_1971_9.jpg",
+ "1/0/magos_del_humor_bruguera_1971_10.jpg",
+ "1/1/magos_del_humor_bruguera_1971_11.jpg",
+ "1/2/magos_del_humor_bruguera_1971_12.jpg",
+ "1/3/magos_del_humor_bruguera_1971_13.jpg",
+ "1/4/magos_del_humor_bruguera_1971_14.jpg",
+ "1/5/magos_del_humor_bruguera_1971_15.jpg",
+ "2/6/magos_del_humor_1971_bruguera_16-S4826.jpg",
+ "1/7/magos_del_humor_bruguera_1971_17.jpg",
+ "1/8/magos_del_humor_bruguera_1971_18.jpg",
+ "1/9/magos_del_humor_bruguera_1971_19.jpg",
+ "2/0/magos_del_humor_bruguera_1971_20.jpg",
+ "2/1/mh21.jpg"
+].map((file,i)=>({
+  publisher:'Bruguera',series:'Magos del Humor',startYear:'1971',issueNr:String(i+1),format:'Cartoné',
+  coverUrl:'https://www.tebeosfera.com/T3content/img/T3_numeros/'+file,
+  sourceUrl:'https://www.tebeosfera.com/numeros/magos_del_humor_1971_bruguera_'+(i+1)+'.html'
+ }));
+ const joker=[['9788419866134','2023-09-13'],['9788419866950','2023-10-10'],['9788419920478','2023-11-14'],['9788419972057','2023-12-14'],['9788419972729','2024-01-17'],['9788410108226','2024-02-14']].map(([isbn,publicationDate],i)=>({
+  publisher:'ECC',series:'Batman: Caballero Blanco presenta Generación Joker',issueNr:String(i+1),startYear:'2023',
+  title:'Generación Joker '+(i+1)+' de 6',isbn,publicationDate,pages:'36',format:'Grapa',gcdId:String(2730412+i),
+  sourceUrl:'https://www.tebeosfera.com/numeros/generacion_joker_2023_ecc_-batman_caballero_blanco_presenta-_'+(i+1)+'.html',
+  coverUrl:mcSpanishImage(isbn)
+ }));
+ return [...magos,...joker];
+})();
+function mcTebeoMatch(x){
+ const num=mcSEIssue(x.issueNr||x.issue||''),code=mcBookCode(x),id=mcGcdId(x);
+ if(x.variant||x.variantOf||x.edition||x.volume&&!/^(?:vol(?:umen)?\.?\s*)?(?:1|i)$/i.test(x.volume))return;
+ if((x.isbn||x.barcode||x.ean||x.upc)&&!code)return;
+ const name=v=>mcRecoveryKey(String(v||'').replace(/\s*(?:n[úu]m(?:ero)?\.?|#|n[º°])\s*\d+(?:\s+de\s+\d+)?\s*$/i,''));
+ const head=name(x.catalogHeader||x.series||x.title),pub=mcSECanonPub(x.publisher||'');
+ const hit=mcTebeoEditions.find(d=>{
+   if((pub&&pub!==d.publisher)||(num&&num!==d.issueNr)||(code&&code!==d.isbn)||(id&&d.gcdId&&id!==d.gcdId))return false;
+   if(x.startYear&&String(x.startYear)!==d.startYear)return false;
+   if(d.publicationDate&&x.publicationDate&&/^\d{4}-\d\d-\d\d$/.test(x.publicationDate)&&!x.publicationDate.endsWith('-00')&&d.publicationDate!==x.publicationDate)return false;
+   if(code||id&&id===d.gcdId)return true;
+   if(!num||!pub)return false;
+   if(d.publisher==='Bruguera')return head==='magosdelhumor'&&String(x.startYear)==='1971'&&!x.stage;
+   const aliases=['generacionjoker','caballeroblancopresentageneracionjoker','batmangeneracionjoker','batmancaballeroblancogeneracionjoker',name(d.series)];
+   return aliases.includes(head)||aliases.includes(head+name(x.series))||aliases.includes(head+name(x.title))||
+     (['batman','batmancaballeroblanco','batmancaballeroblancopresenta'].includes(head)&&[x.series,x.title,x.stage].some(v=>name(v)==='generacionjoker'));
+ });
+ return hit?{...hit}:null;
+}
+function mcTebeoCandidate(x){
+ const d=mcTebeoMatch(x);
+ if(!d)return;
+ const c=mcSECandidate(d.isbn?'Tebeosfera · Casa del Libro · ISBN':'Tebeosfera · Bruguera 1971',d,18000);
+ return {...c,reviewed:true,seriesExact:true};
+}
+
 let mcRecoveryShelf;
 // Publisher identifiers reused across issues. Also detect new collisions at read time.
 const mcSharedIssueCodes=new Set(['8485604172','8439502834','8485475011','848560427X','8485604261','9788416475193','9788416711291'].map(id=>mcBookCode({isbn:id})));
@@ -261,6 +325,7 @@ async function mcRecoveryRows(x,codes=[]){
  if(!mcRecoveryShelf||mcRecoveryShelf.until<Date.now()){
   const build=async()=>{
    const groups=await Promise.allSettled([
+    mcTebeoEditions.filter(r=>r.isbn),
     Promise.resolve().then(()=>mcManualAdditions()),Promise.resolve().then(()=>mcNovedadesArchive()),
     fetch('novedades-editoriales.json',{signal:AbortSignal.timeout(4500)}).then(r=>r.json()).then(j=>j.items)
    ]);
@@ -403,6 +468,8 @@ async function mcSEStaticMaster(x,context={}){
 }
 async function mcSELocalOverlay(x,context={}){const rows=await (context.local ||= allStore('master').catch(()=>[])),out=[];for(const r of rows){if(!mcSERowMatch(x,r))continue;const covers=mcSEMergeCovers(r.coverUrl);let score=4500;if(String(r.source||'').toLowerCase().includes('tebeosfera'))score+=6000;if(covers.length)score+=1500;out.push(mcSECandidate(r.source||'Maestro local',{title:r.title||'',publisher:r.publisher||'',publicationDate:r.publicationDate||'',pages:r.pages||'',isbn:r.isbn||'',series:r.catalogHeader||r.series||'',issueNr:r.issueNr??r.issue??'',volume:r.volume||'',stage:r.stage||'',startYear:r.startYear||'',format:r.format||'',...mcExtraBibliography(r),...mcCredits(r),gcdId:mcGcdId(r)},score,covers))}return out}
 async function mcSESearch(x,includeWithoutCover=false,context={}){
+  const verified=mcTebeoCandidate(x);
+  if(verified)return [verified];
   const wanted=mcSEIssue(x.issueNr??x.issue??''),code=mcSECode(x.isbn||'');if(!wanted&&!code&&!x.barcode&&!x.ean&&!x.upc&&!String(x.title||x.catalogHeader||x.series||'').trim())return[];
   const [local,master]=await Promise.all([mcSELocalOverlay(x,context).catch(()=>[]),mcSEStaticMaster(x,context).catch(()=>[])]),all=[...local,...master],complete=[],dataOnly=[];
   for(const c of all.sort((a,b)=>mcSESort(x,a,b))){
@@ -744,7 +811,14 @@ async function mcIssueCredits(id,errors,cache){
 async function mcEnrichEditions(x,list,errors,{batch=false,cache=null}={}){
  mcRememberIssues(list.map(c=>c.data));
  const isbn=mcSharedIssueCodes.has(mcBookCode(x))?'':mcBookCode(x);
- list=list.map(c=>mcReviewedEdition(c));
+ list=list.map(c=>{
+   if(c.reviewed)return c;
+   const verified=mcTebeoCandidate(c.data);
+   if(!verified)return mcReviewedEdition(c);
+   const data=mcJoinEdition(c.data,verified.data);
+   if(!data.sourceUrl)data.sourceUrl=verified.data.sourceUrl;
+   return {...c,data,reviewed:true,source:c.source+' · '+verified.source};
+ });
  const pending=list.filter(c=>!c.reviewed);
  const ids=[...new Set(pending.map(c=>mcGcdId(c.data)).filter(Boolean))].slice(0,4);
  const codes=isbn?(mcEditionIndex.has(isbn)||list.some(c=>c.reviewed&&mcBookCode(c.data)===isbn)?[]:[isbn]):[...new Set(pending.map(c=>mcBookCode(c.data)).filter(Boolean))].slice(0,2);
