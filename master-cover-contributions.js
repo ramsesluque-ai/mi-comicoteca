@@ -145,13 +145,13 @@ window.mcProposeMasterCover=function(encoded){
  });
  async function chooseRemoteCover(url,source,selected,label){
   if(busy||done)return;
-  const status=document.getElementById('mcContribRemoteStatus'),preview=document.getElementById('mcContribSelectedPreview');
+  const status=document.getElementById('mcContribRemoteStatus'),preview=image;
   const parsed=new URL(url);
   if(parsed.protocol!=='https:'||!parsed.hostname||parsed.username||parsed.password)throw Error('Se requiere una URL HTTPS de imagen.');
   remoteChoice={url:parsed.href,source:source||'Fuente externa'};
   contribFile.value='';
   contribFileHint.textContent='Si eliges un archivo, sustituirá a la portada seleccionada.';
-  markChoice(selected);
+
   message.textContent='';status.textContent='';
   caption.textContent='✓ Portada seleccionada · '+(label||remoteChoice.source);
   chosen.style.display='flex';
@@ -163,14 +163,15 @@ window.mcProposeMasterCover=function(encoded){
   lastSource=sourceNote;
   message.textContent=owner?'Pendiente de confirmar. Comprueba la portada antes de publicar.':'Revisa los derechos y la justificación antes de enviar.';
   showActions(selected);
+  markChoice(selected);
  }
  document.getElementById('mcContribUseUrl').onclick=async()=>{try{await chooseRemoteCover(document.getElementById('mcContribRemoteUrl').value.trim(),'URL aportada por el usuario')}catch(e){document.getElementById('mcContribRemoteStatus').textContent='No se pudo abrir la imagen. Prueba con otra portada.'}};
  document.getElementById('mcContribLookupResults').addEventListener('click',async ev=>{
   const btn=ev.target.closest('[data-cover-choice]')||ev.target.closest('.mc-contrib-result img')?.closest('.mc-contrib-result')?.querySelector('[data-cover-choice]');
   if(!btn)return;
   const i=Number(btn.dataset.coverChoice),item=window.mcCoverLookupResults?.[i];
-  if(!item)return;
-  try{await chooseRemoteCover(item.url,item.source,btn,item.label)}catch(e){document.getElementById('mcContribRemoteStatus').textContent='No se pudo abrir la imagen. Prueba con otra portada.'}
+  if(!item){btn.textContent='Vuelve a buscar esta portada';return}
+  try{await chooseRemoteCover(item.url,item.source,btn,item.label)}catch(e){btn.textContent='No se pudo abrir. Pulsa para reintentar';btn.setAttribute('aria-pressed','false')}
  });
  if(session()?.user?.id==='0bcbe06d-263d-4ac1-a516-355d27d417f1'){
   const rightsField=document.getElementById('mcContribRights')?.closest('label');
@@ -189,7 +190,12 @@ window.mcProposeMasterCover=function(encoded){
  modal.querySelector('.modalbody .muted')?.classList.add('mc-contrib-notice');
  modal.querySelector('#mcContribStatus')?.classList.add('mc-contrib-status');
  modal.classList.remove('hidden');
- document.getElementById('mcContribBack').onclick=()=>window.closeModal?.();
+ const collection=typeof MCMasterUI!=='undefined'?MCMasterUI.collectionKey:'';
+ const back=document.getElementById('mcContribBack');
+ back.onclick=()=>{
+  if(done&&owner&&collection&&typeof openMasterCollection==='function')return openMasterCollection(encodeURIComponent(collection));
+  window.closeModal?.()
+ };
  document.getElementById('mcContribLookup').onclick=async()=>{
   const button=document.getElementById('mcContribLookup'),box=document.getElementById('mcContribLookupResults');
   if(busy||done)return;
@@ -307,6 +313,11 @@ window.mcProposeMasterCover=function(encoded){
    x.coverUrl=result.cover_url;
    if(typeof MCMasterUI!=='undefined')for(const entry of MCMasterUI.rows||[])if(x.id&&String(entry.id)===String(x.id))entry.coverUrl=result.cover_url;
    status.textContent='Portada publicada. Ya está disponible en el Maestro compartido.';
+   if(typeof MCMasterUI!=='undefined'){
+     const group=MCMasterUI.visibleGroups?.get(collection);
+     for(const entry of [...(group?.rows||[]),...(MCMasterUI.activeDisplayedRows||[])])if(x.id&&String(entry.id)===String(x.id))entry.coverUrl=result.cover_url;
+     if(collection)back.textContent='Volver a la colección';
+   }
    done=true;button.textContent='Publicada';return;
  }
  try{await checked(c.url+'/rest/v1/'+PROPOSALS,{method:'POST',headers:{...authHeaders(true),Prefer:'return=representation'},body:JSON.stringify({user_id:user.id,isbn:isbn||null,identity_key,bibliographic_identity:{publisher:x.publisher||'',series:x.catalogHeader||x.series||'',volume:x.volume||'',stage:x.stage||'',startYear:x.startYear||'',issueNr:x.issueNr||x.issue||'',publicationDate:x.publicationDate||'',master_id:x.id||''},title:x.title||x.catalogHeader||x.series||'',original_filename:file.name,private_path:path,rights_basis:rights,rights_note:note})})}
