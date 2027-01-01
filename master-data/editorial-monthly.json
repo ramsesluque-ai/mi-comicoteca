@@ -5,94 +5,6 @@
   "sourcePolicy": "official-monthly-metadata-only-no-covers",
   "releases": [
     {
-      "id": "ast-2026-11-lengua",
-      "publisher": "Astiberri",
-      "month": "2026-11",
-      "date": "2026-11-05",
-      "title": "Lengua materna",
-      "series": "Lengua materna",
-      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-noviembre26",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
-      "id": "ast-2026-11-genia",
-      "publisher": "Astiberri",
-      "month": "2026-11",
-      "date": "2026-11-12",
-      "title": "La pequeña genia y la noche de las brujas",
-      "series": "La pequeña genia",
-      "issueNr": "3",
-      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-noviembre26",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
-      "id": "ast-2026-11-ocupacion",
-      "publisher": "Astiberri",
-      "month": "2026-11",
-      "date": "2026-11-26",
-      "title": "La ocupación de los terrenos",
-      "series": "La ocupación de los terrenos",
-      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-noviembre26",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
-      "id": "ast-2026-11-thb",
-      "publisher": "Astiberri",
-      "month": "2026-11",
-      "date": "2026-11-26",
-      "title": "Total THB. Volumen 1",
-      "series": "Total THB",
-      "issueNr": "1",
-      "sourceUrl": "https://www.astiberri.com/posts/novedades-astiberri-noviembre26",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
-      "id": "pla-2026-11-cult",
-      "publisher": "Planeta Cómic",
-      "month": "2026-11",
-      "title": "Cult of the Lamb nº 01",
-      "series": "Cult of the Lamb",
-      "issueNr": "1",
-      "sourceUrl": "https://www.planetadelibros.com/editorial/planeta-comic/54",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
-      "id": "pla-2026-11-onepiece",
-      "publisher": "Planeta Cómic",
-      "month": "2026-11",
-      "title": "One Piece nº 114",
-      "series": "One Piece",
-      "issueNr": "114",
-      "sourceUrl": "https://www.planetadelibros.com/editorial/planeta-comic/54",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
-      "id": "pla-2026-11-orgullo",
-      "publisher": "Planeta Cómic",
-      "month": "2026-11",
-      "title": "Orgullo y prejuicio (novela gráfica)",
-      "series": "Orgullo y prejuicio",
-      "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-ng-noviembre-26",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
-      "id": "pla-2026-11-sacamantecas",
-      "publisher": "Planeta Cómic",
-      "month": "2026-11",
-      "title": "Sacamantecas",
-      "series": "Sacamantecas",
-      "sourceUrl": "https://www.planetadelibros.com/blog/revista-forum/articulo-ng-noviembre-26",
-      "rights": "bibliographic-facts-only",
-      "coverUrl": ""
-    },
-    {
       "id": "ast-2026-12-bass",
       "publisher": "Astiberri",
       "month": "2026-12",
@@ -194,5 +106,5 @@
       "coverUrl": ""
     }
   ],
-  "lastChecked": "2026-12-08"
+  "lastChecked": "2027-01-01"
 }
