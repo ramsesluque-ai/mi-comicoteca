@@ -184,7 +184,7 @@
     return result;
   }
   function automatic(x,result){
-    if(!result?.enriched?.length)return null;
+    if(!result?.enriched?.length||result.enriched.some(c=>c.reviewOnly))return null;
     if(result.approved)return result.enriched[0];
     const q=queryFor(x),gid=typeof mcGcdId==='function'?mcGcdId(q):'';
     const isbn=typeof mcBookCode==='function'?mcBookCode(q):'';
