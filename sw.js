@@ -1,5 +1,5 @@
 // COMICTECA: offline cache isolated by asset type; never serve HTML as JavaScript/CSS.
-const CACHE='comicteca-v172-shell';
+const CACHE='comicteca-v173-navigation';
 const COVER_CACHES=['mi-comicoteca-cover-vault-v1'];
 const ASSETS=['./editorial-agent.js','./collection-editions.js','./editions.css','./master-cover-contributions.js','./','./styles.css','./visual.css','./classic.css','./rich-theme.css','./ficha-search.css','./branding.css','./master-update.css','./novedades.css','./contacto.css','./mobile-navigation.css','./mobile-navigation.js','./novedades.js','./novedades-editoriales.json','./mi-comicteca-logo.svg','./icon.svg','./sync.css','./filter-ui.css','./theme-toggle.css','./theme-toggle.js','./brand-logo.svg','./comicteca-logo-real.webp','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./app7.js','./app8.js','./app9.js','./app10.js','./app11.js','./app12.js','./app14.js','./app15.js','./app24.js','./app26.js','./app27.js','./app28.js','./app29.js','./app30.js','./app31.js','./app32.js','./app33.js','./app34.js','./app35.js','./app36.js','./app37.js','./app38.js','./app39.js','./app40.js','./app41.js','./app42.js','./app43.js','./app44.js','./app45.js','./app46.js','./app47.js','./app48.js','./app49.js','./filter-ui.js','./search-engine.js','./master-static.js','./sync-auto-v4.js','./sync-auto-covers-v4.js','./sync-auto-runtime-v4.js','./vault.js','./migration.js','./sync.js','./setup.js','./master-data/index.json','./master-data/cover-overrides.json','./dashboard-pbi.css','./dashboard-pbi.js','./navigation-fix.js','./cloud-migration.js','./cloud-collection-sync.js','./commercial-billing.js','./catalog-cloud-rehydrate.js','./master-series-ui.js','./bridge-client.js','./publisher-search.js','./catalog-bulk.js','./manifest.webmanifest','./icon.svg'];
 const NAV_FALLBACK='./';
@@ -62,6 +62,10 @@ self.addEventListener('fetch',event=>{
   // Only cache the public static application. Never persist authenticated,
   // personal or payment responses in a shared service-worker cache.
   const path=url.pathname;
+  // Recovery must work even when Cache Storage is unavailable. Use native navigation.
+  const home=new URL('./',self.registration.scope).pathname;
+  if(request.mode==='navigate' && (path===home+'actualizar-panel'||path===home+'actualizar-panel.html'||
+      (path===home && url.searchParams.get('comprobar')==='panel')))return;
   const privatePath=/(?:^|\/)(?:api|auth|user|users|account|accounts|profile|profiles|billing|checkout|stripe|webhook|webhooks)(?:\/|$)/i.test(path);
   const hasCredentials=request.headers.has('authorization')||request.headers.has('cookie');
   if(privatePath||hasCredentials||request.cache==='no-store')return;
@@ -76,7 +80,7 @@ self.addEventListener('fetch',event=>{
       if(request.mode==='navigate' && path===new URL('./',self.registration.scope).pathname && response.ok && (response.headers.get('content-type')||'').includes('text/html')){
         const html=await response.clone().text();
         if(!html.includes('data-mc-shell=')){
-          const saved=await (await caches.open(CACHE)).match(NAV_FALLBACK);
+          const saved=await caches.open(CACHE).then(c=>c.match(NAV_FALLBACK)).catch(()=>null);
           if(saved)return saved;
         }
       }
@@ -94,20 +98,28 @@ self.addEventListener('fetch',event=>{
       // Do not display or cache HTML fallback masquerading as a critical asset.
       if(response.ok && !validType)return Response.error();
       if(response.ok && validType && isStatic && response.type==='basic' && !response.headers.has('set-cookie') && !/private|no-store/i.test(response.headers.get('cache-control')||'')){
-        const cache=await caches.open(CACHE);
-        event.waitUntil(cache.put(request,response.clone()).catch(()=>{}));
+        // A quota error must never discard a successful network response.
+        if(request.mode!=='navigate'||!url.search){
+          const copy=response.clone();
+          event.waitUntil(caches.open(CACHE).then(c=>c.put(request,copy)).catch(()=>{}));
+        }
       }
       return response;
     }catch(error){
       // Versioned critical assets are precached under their exact URL; never return stale JS.
       // Read only the active application cache: caches.match() across all caches
       // can return a stale BI script from an older service worker cache.
-      const activeCache=await caches.open(CACHE);
-      const cached=isStatic?await activeCache.match(request):null;
-      if(cached)return cached;
+      try{
+        const activeCache=await caches.open(CACHE);
+        const cached=isStatic?await activeCache.match(request):null;
+        if(cached&&!cached.redirected)return cached;
+        if(request.mode==='navigate'){
+          const shell=await activeCache.match(NAV_FALLBACK);
+          if(shell&&!shell.redirected)return shell;
+        }
+      }catch{}
       if(request.mode==='navigate'){
-        const shell=await activeCache.match(NAV_FALLBACK);
-        if(shell)return shell;
+        return new Response('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mi Comicteca</title><body style="background:#05121f;color:#fff;font:18px system-ui;padding:8%"><h1>Mi Comicteca</h1><p>No se pudo cargar el panel. Comprueba tu conexión y vuelve a intentarlo.</p><a style="color:#67e7d4" href="./?comprobar=panel">Reintentar desde el inicio</a></body></html>',{status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
       }
       // No HTML fallback for JS/CSS/JSON/images: avoids MIME errors and bogus data.
       return Response.error();
