@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Actualizar Mi Comicteca</title>
+<style>body{margin:0;display:grid;place-items:center;min-height:100vh;background:#050e1c;color:white;font:16px/1.5 system-ui}main{max-width:440px;margin:16px;padding:24px;border:1px solid #264967;border-radius:16px;background:#0b1c2f}h1{font-size:22px}p{color:#c3dbf2}strong{color:#63e4ca}button{background:#4367d8;border:0;border-radius:9px;color:white;font:inherit;padding:10px 20px}</style>
+<main><strong>MI COMICTECA</strong><h1>Actualizar el panel</h1>
+<p id="status" role="status">Comprobando la versión disponible…</p>
+<button hidden id="retry">Volver a intentar</button></main>
+<script>
+(async()=>{
+ const label=document.getElementById('status'),retry=document.getElementById('retry');
+ retry.onclick=()=>location.reload();
+ try{
+  const path='/?comprobar=panel&revision='+Date.now();
+  const read=async url=>{
+   const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+   if(!r.ok)throw Error();
+   return r.text();
+  };
+  const doc=new DOMParser().parseFromString(await read(path),'text/html');
+  if(!doc.documentElement.dataset.mcShell)throw Error();
+  label.textContent='Comprobando el panel, la valoración y el agente editorial…';
+  await Promise.all(['dashboard-pbi','collection-editions','editorial-agent'].map(async (name,i)=>{
+   const src=doc.querySelector('script[src^="'+name+'.js?"]')?.getAttribute('src');
+   if(!src||!src.startsWith(name+'.js?v=')||!(await read(src)).includes(['function estimateCard','window.MCEditions','window.mcEditorialStart'][i]))throw Error();
+  }));
+  label.textContent='Abriendo Mi Comicteca…';
+  if('serviceWorker' in navigator){
+   try{
+    await Promise.race([navigator.serviceWorker.register('/sw.js',{updateViaCache:'none'}).then(async reg=>{
+     await reg.update();
+     const w=reg.installing||reg.waiting;
+     if(w)await new Promise(resolve=>w.addEventListener('statechange',()=>{if(['activated','redundant'].includes(w.state))resolve()}));
+    }),new Promise(resolve=>setTimeout(resolve,9000))]);
+   }catch{}
+  }
+  location.replace(path);
+ }catch{
+  label.textContent='No se ha podido comprobar la versión del panel. Comprueba tu conexión. Tus datos se conservan.';
+  retry.hidden=false;
+ }
+})();
+</script></html>
