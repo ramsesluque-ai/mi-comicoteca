@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es"><head>
+<html lang="es" data-mc-shell="172"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#030b16"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg?v=20261110" type="image/svg+xml">
@@ -45,6 +45,22 @@
  }
  document.addEventListener('DOMContentLoaded',()=>{
   recover();repair();
+  const params=new URLSearchParams(location.search);
+  if(params.get('comprobar')==='panel'){
+   const bar=document.createElement('aside');
+   bar.style.cssText='position:fixed;bottom:12px;left:12px;max-width:calc(100vw - 24px);z-index:9999999;padding:12px;background:#082338;color:#effaff;border:1px solid #45d6bd;border-radius:10px;font:14px system-ui';
+   const label=document.createElement('span'),close=document.createElement('button');
+   close.textContent='Cerrar';close.style.cssText='margin-left:12px;color:inherit;background:transparent;border:1px solid #80a5c1;padding:5px;border-radius:6px';
+   bar.append(label,close);document.body.append(bar);
+   const report=()=>{
+    const row=document.querySelector('#view .pbi-kpis');
+    const card=row?row.querySelector('button:nth-child(5) span')?.textContent:'';
+    const agent=document.getElementById('mcEditorialAgent');
+    label.textContent='Versión '+document.documentElement.dataset.mcShell+' · Valoración '+(!row?'en espera':card==='Valor estimado'?'correcta':'incompleta')+' · PDF '+(window.MCEditions?'cargado':'pendiente')+' · Agente '+(!window.mcEditorialStart?'sin cargar':!agent?'sin acceso en esta sesión':agent.getClientRects().length?'visible':'oculto');
+   };
+   report();const timer=setInterval(report,1000);
+   close.onclick=()=>{clearInterval(timer);bar.remove();params.delete('comprobar');params.delete('revision');history.replaceState(history.state,'',location.pathname+(params.size?'?'+params:'')+location.hash)};
+  }
   const view=document.getElementById('view');
   if(view)new MutationObserver(changes=>{
    if(changes.some(c=>c.target===view||c.target.classList?.contains('pbi-kpis')))repair();
