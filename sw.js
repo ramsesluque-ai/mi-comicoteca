@@ -1,8 +1,8 @@
 // COMICTECA: offline cache isolated by asset type; never serve HTML as JavaScript/CSS.
-const CACHE='comicteca-v171-menu-recovery';
+const CACHE='comicteca-v172-shell';
 const COVER_CACHES=['mi-comicoteca-cover-vault-v1'];
-const ASSETS=['./editorial-agent.js','./collection-editions.js','./editions.css','./master-cover-contributions.js','./','./index.html','./styles.css','./visual.css','./classic.css','./rich-theme.css','./ficha-search.css','./branding.css','./master-update.css','./novedades.css','./contacto.css','./mobile-navigation.css','./mobile-navigation.js','./novedades.js','./novedades-editoriales.json','./mi-comicteca-logo.svg','./icon.svg','./sync.css','./filter-ui.css','./theme-toggle.css','./theme-toggle.js','./brand-logo.svg','./comicteca-logo-real.webp','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./app7.js','./app8.js','./app9.js','./app10.js','./app11.js','./app12.js','./app14.js','./app15.js','./app24.js','./app26.js','./app27.js','./app28.js','./app29.js','./app30.js','./app31.js','./app32.js','./app33.js','./app34.js','./app35.js','./app36.js','./app37.js','./app38.js','./app39.js','./app40.js','./app41.js','./app42.js','./app43.js','./app44.js','./app45.js','./app46.js','./app47.js','./app48.js','./app49.js','./filter-ui.js','./search-engine.js','./master-static.js','./sync-auto-v4.js','./sync-auto-covers-v4.js','./sync-auto-runtime-v4.js','./vault.js','./migration.js','./sync.js','./setup.js','./master-data/index.json','./master-data/cover-overrides.json','./dashboard-pbi.css','./dashboard-pbi.js','./navigation-fix.js','./cloud-migration.js','./cloud-collection-sync.js','./commercial-billing.js','./catalog-cloud-rehydrate.js','./master-series-ui.js','./bridge-client.js','./publisher-search.js','./catalog-bulk.js','./manifest.webmanifest','./icon.svg'];
-const NAV_FALLBACK='./index.html';
+const ASSETS=['./editorial-agent.js','./collection-editions.js','./editions.css','./master-cover-contributions.js','./','./styles.css','./visual.css','./classic.css','./rich-theme.css','./ficha-search.css','./branding.css','./master-update.css','./novedades.css','./contacto.css','./mobile-navigation.css','./mobile-navigation.js','./novedades.js','./novedades-editoriales.json','./mi-comicteca-logo.svg','./icon.svg','./sync.css','./filter-ui.css','./theme-toggle.css','./theme-toggle.js','./brand-logo.svg','./comicteca-logo-real.webp','./app1.js','./app2.js','./app3.js','./app4.js','./app5.js','./app6.js','./app7.js','./app8.js','./app9.js','./app10.js','./app11.js','./app12.js','./app14.js','./app15.js','./app24.js','./app26.js','./app27.js','./app28.js','./app29.js','./app30.js','./app31.js','./app32.js','./app33.js','./app34.js','./app35.js','./app36.js','./app37.js','./app38.js','./app39.js','./app40.js','./app41.js','./app42.js','./app43.js','./app44.js','./app45.js','./app46.js','./app47.js','./app48.js','./app49.js','./filter-ui.js','./search-engine.js','./master-static.js','./sync-auto-v4.js','./sync-auto-covers-v4.js','./sync-auto-runtime-v4.js','./vault.js','./migration.js','./sync.js','./setup.js','./master-data/index.json','./master-data/cover-overrides.json','./dashboard-pbi.css','./dashboard-pbi.js','./navigation-fix.js','./cloud-migration.js','./cloud-collection-sync.js','./commercial-billing.js','./catalog-cloud-rehydrate.js','./master-series-ui.js','./bridge-client.js','./publisher-search.js','./catalog-bulk.js','./manifest.webmanifest','./icon.svg'];
+const NAV_FALLBACK='./';
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
     const cache=await caches.open(CACHE);
@@ -10,12 +10,13 @@ self.addEventListener('install',event=>{
     // The app shell and BI modules are mandatory. Do not activate a new
     // offline cache if any of them failed to download: a successful install
     // with a missing BI script would silently leave the dashboard broken.
-    const critical=new Set(['./editorial-agent.js','./collection-editions.js','./editions.css','./master-cover-contributions.js','./novedades.js','./novedades-editoriales.json','./index.html','./dashboard-pbi.js','./dashboard-pbi.css','./mi-comicteca-logo.svg','./app1.js','./app5.js','./commercial-billing.js','./catalog-cloud-rehydrate.js','./sync-auto-v4.js','./sync-auto-covers-v4.js','./sync-auto-runtime-v4.js']);
+    const critical=new Set(['./editorial-agent.js','./collection-editions.js','./editions.css','./master-cover-contributions.js','./novedades.js','./novedades-editoriales.json','./','./dashboard-pbi.js','./dashboard-pbi.css','./mi-comicteca-logo.svg','./app1.js','./app5.js','./commercial-billing.js','./catalog-cloud-rehydrate.js','./sync-auto-v4.js','./sync-auto-covers-v4.js','./sync-auto-runtime-v4.js']);
     // Precache the exact version referenced by index.html for BI scripts and styles.
     // This prevents the offline fallback from silently using an older unversioned asset.
-    const shell=await fetch(new Request('./index.html',{cache:'reload'}));
+    const shell=await fetch(new Request('./',{cache:'no-store'}));
     if(!shell.ok)throw new Error('Application shell unavailable: '+shell.status);
-    const shellHtml=await shell.text();
+    const shellHtml=await shell.clone().text();
+    if(!shellHtml.includes('data-mc-shell='))throw Error('Old dashboard shell');
     const versions={};
     for(const path of ["./editorial-agent.js","./collection-editions.js","./editions.css","./master-cover-contributions.js","./dashboard-pbi.js","./dashboard-pbi.css","./app1.js","./app5.js","./app8.js","./vault.js","./catalog-cloud-rehydrate.js","./sync-auto-v4.js","./sync-auto-covers-v4.js","./sync-auto-runtime-v4.js"]){
       const name=path.slice(2);
@@ -24,7 +25,7 @@ self.addEventListener('install',event=>{
       versions[path]='./'+match[1];
     }
     const results=await Promise.allSettled(ASSETS.map(async path=>{
-      const response=await fetch(new Request(versions[path]||path,{cache:'reload'}));
+      const response=path===NAV_FALLBACK?shell:await fetch(new Request(versions[path]||path,{cache:'reload'}));
       if(!response.ok){
         if(critical.has(path))throw new Error('Critical asset unavailable: '+path+' ('+response.status+')');
         return;
@@ -72,7 +73,16 @@ self.addEventListener('fetch',event=>{
   event.respondWith((async()=>{
     try{
       const response=await fetch(request,{cache:'no-store'});
+      if(request.mode==='navigate' && path===new URL('./',self.registration.scope).pathname && response.ok && (response.headers.get('content-type')||'').includes('text/html')){
+        const html=await response.clone().text();
+        if(!html.includes('data-mc-shell=')){
+          const saved=await (await caches.open(CACHE)).match(NAV_FALLBACK);
+          if(saved)return saved;
+        }
+      }
       const criticalTypes={
+        '/editorial-agent.js':['javascript','ecmascript'],
+        '/collection-editions.js':['javascript','ecmascript'],
         '/dashboard-pbi.js':['javascript','ecmascript'],
         '/dashboard-pbi.css':['text/css'],
         '/comicteca-logo-real.webp':['image/webp'],
