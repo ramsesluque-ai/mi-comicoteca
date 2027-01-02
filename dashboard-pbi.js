@@ -156,6 +156,13 @@
     </section>`;
   }
   function clearDrill(){drill=null;if(typeof render==='function')return render();}
+  function estimateCard(rows,total){
+    if(typeof window.MCEditions?.summary==='function'){
+      try{const html=window.MCEditions.summary(rows);if(html)return html}catch{}
+    }
+    const label=Number.isFinite(total)&&total>0?money(total):'Sin valorar';
+    return '<button type="button" disabled><span>Valor estimado</span><b>'+label+'</b><small>Detalle no disponible</small></button>';
+  }
   async function view(){
     const rows=await allStore('comics'),purchases=await allStore('purchases');
     const inc=rows.filter(x=>x.status==='In Collection'),wish=rows.filter(x=>x.status==='On Wish List');
@@ -241,7 +248,7 @@
         <button onclick="PbiDashboard.goto('wishlist')"><span>Wishlist</span><b>${fmt(wish.length)}</b><small>Pendientes / deseados</small></button>
         <button onclick="PbiDashboard.goto('series')"><span>Colecciones</span><b>${fmt(cs.length)}</b><small>${fmt(complete)} completas · ${fmt(incomplete)} incompletas · ${fmt(incomplete)} con números en wishlist</small></button>
         <button onclick="PbiDashboard.goto('series')"><span>Completitud</span><b>${fmt(complete)} / ${fmt(cs.length)}</b><small>${pct}% de colecciones sin números pendientes en wishlist</small></button>
-        ${window.MCEditions?MCEditions.summary(inc):money(estimated)}
+        ${estimateCard(inc,estimated)}
         <button onclick="PbiDashboard.goto('purchases')"><span>Compras del mes</span><b>${fmt(monthPurchases.length)}</b><small>${money(monthSpend)} este mes</small></button>
       </div>
       ${magazineBanner()}
