@@ -2,8 +2,8 @@
 (()=>{
  const owner='0bcbe06d-263d-4ac1-a516-355d27d417f1';
  let dialog,navButton,verified='',busy=false,sessionEpoch=0;
- const session=()=>{for(const storage of [sessionStorage,localStorage]){
-  try{const x=JSON.parse(storage.getItem('mc_supabase_session_v1'));if(x?.access_token)return x}catch{}
+ const session=()=>{for(const storage of [localStorage,sessionStorage]){
+  try{const x=JSON.parse(storage.getItem('mc_supabase_session_v1'));if(x?.access_token&&x?.user?.id)return x}catch{}
  }};
  const allowed=()=>session()?.user?.id===owner&&(typeof MC_ACCOUNT_ID==='undefined'||MC_ACCOUNT_ID===owner);
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21,10 +21,22 @@
   if(!token){verified='';navButton?.remove();if(dialog){dialog.close();dialog.remove();dialog=null;sessionEpoch++}return}
   if(busy)return;
   if(token!==verified){
-   busy=true;try{await rpc('stats');verified=token}catch{navButton?.remove();dialog?.close();return}finally{busy=false}
+   const cfg=window.MI_COMICOTECA_CLOUD;
+   if(!cfg?.url||!cfg.publishableKey)return;
+   busy=true;
+   try{
+    const r=await fetch(cfg.url+'/auth/v1/user',{cache:'no-store',headers:{apikey:cfg.publishableKey,Authorization:'Bearer '+token},signal:AbortSignal.timeout(9000)});
+    if(!r.ok||((await r.json()).id!==owner))throw Error('Sesión no verificada');
+    if(!allowed()||session()?.access_token!==token)return;
+    verified=token;
+   }catch{verified='';navButton?.remove();dialog?.close();return}finally{busy=false}
   }
   const nav=document.querySelector('.side .nav');if(!nav||!allowed()||navButton?.isConnected)return;
-  navButton=document.createElement('button');navButton.id='mcEditorialAgent';navButton.textContent='Agente editorial';navButton.onclick=open;nav.append(navButton)
+  navButton=document.createElement('button');navButton.id='mcEditorialAgent';navButton.type='button';navButton.title='Agente editorial';navButton.setAttribute('aria-label','Agente editorial');navButton.setAttribute('aria-haspopup','dialog');
+  navButton.innerHTML='<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#60d9c8" stroke-width="2" stroke-linejoin="round"><path d="M3 4h7v16H3zM10 4h5v16h-5zM15 5l4-1 3 15-4 1zM3 8h7"/></svg>Agente editorial';
+  navButton.addEventListener('click',e=>{e.stopImmediatePropagation();if(allowed()&&verified===session()?.access_token)open();else init()},true);
+  const maestro=nav.querySelector('[data-v="master"]');
+  if(maestro)maestro.after(navButton);else nav.append(navButton)
  }
  function open(){
   if(!allowed())return;
@@ -456,5 +468,5 @@
   d.addEventListener('close',()=>{clearInterval(timer);d.remove();if(dialog===d)dialog=null},{once:true});
   display(true);run(counts);
  }
- window.addEventListener('storage',init);setInterval(init,5000);init()
+ window.addEventListener('storage',init);window.addEventListener('online',init);window.addEventListener('pageshow',init);setInterval(init,5000);init()
 })();
